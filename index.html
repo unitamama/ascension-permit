@@ -1441,6 +1441,8 @@ html, body {
         this.preload(TRACK.ending);
       } else if (id === "level1") {
         this.play(TRACK.ascent, { fadeOut: 600, fadeIn: 900 });
+      } else if (id === "title") {
+        this.play(TRACK.ascent, { fadeOut: 900, fadeIn: 1400 });
       }
     }
   };
@@ -1621,17 +1623,6 @@ html, body {
       ctx.font = FONT;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      {
-        const r = 230;
-        const scrim = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-        scrim.addColorStop(0, "rgba(10, 20, 38, 0.42)");
-        scrim.addColorStop(0.45, "rgba(10, 20, 38, 0.24)");
-        scrim.addColorStop(1, "rgba(10, 20, 38, 0)");
-        ctx.fillStyle = scrim;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, r, r * 0.42, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
       if (glow > 0.01) {
         const r = 160 + 80 * glow;
         const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
@@ -1652,17 +1643,22 @@ html, body {
         ctx.shadowOffsetY = 0;
         this._strokeLabel(ctx, LABEL, 0, 0, TRACKING);
       }
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.94 + 0.06 * breathe})`;
       if (glow > 0.01) {
         ctx.shadowColor = `rgba(255, 255, 255, ${0.85 * glow})`;
         ctx.shadowBlur = 18 + 30 * glow;
         ctx.shadowOffsetY = 0;
+        this._drawLabel(ctx, LABEL, 0, 0, TRACKING);
       } else {
-        ctx.shadowColor = "rgba(8, 16, 32, 0.70)";
-        ctx.shadowBlur = 16;
+        ctx.shadowColor = "rgba(8, 16, 32, 0.62)";
+        ctx.shadowBlur = 4;
+        ctx.shadowOffsetY = 1;
+        this._drawLabel(ctx, LABEL, 0, 0, TRACKING);
+        ctx.shadowColor = "rgba(8, 16, 32, 0.42)";
+        ctx.shadowBlur = 24;
         ctx.shadowOffsetY = 2;
+        this._drawLabel(ctx, LABEL, 0, 0, TRACKING);
       }
-      ctx.fillStyle = `rgba(255, 255, 255, ${0.94 + 0.06 * breathe})`;
-      this._drawLabel(ctx, LABEL, 0, 0, TRACKING);
       ctx.restore();
     }
   };
@@ -3561,6 +3557,12 @@ html, body {
   var BG_AFTER = "scenes/ending_rooftop_3.webp";
   var BG_LAST = "scenes/ending_rooftop_4.webp";
   var BG_HOLD_MS = 3e3;
+  var CARD_TITLE = "上升许可";
+  var CARD_FONT = '600 48px "PingFang SC", "Microsoft YaHei", sans-serif';
+  var BTN_LABEL = "重新开始";
+  var BTN_FONT = '600 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+  var BTN_TRACKING = 8;
+  var BTN_DY = 104;
   var Level4 = class extends Scene {
     constructor(game2) {
       super(game2, { id: "level4", name: "结尾 · 天台" });
@@ -3581,7 +3583,11 @@ html, body {
       this._title = 0;
       this._fadeK = 0;
       this._done = false;
+      this._btn = null;
+      this._btnGlow = 0;
+      this._restarting = false;
       this._offs = [];
+      this._offs.push(bus.on("input:down", (e) => this._onPointerDown(e)));
     }
     enter() {
       this.light.set({ mode: "normal", ambient: 0.62 });
@@ -3598,6 +3604,9 @@ html, body {
       this._title = 0;
       this._fadeK = 0;
       this._done = false;
+      this._btnGlow = 0;
+      this._btn = null;
+      this._restarting = false;
       this._setHint("");
       this.game.state = "DIALOGUE";
       this._introTimer = setTimeout(() => {
@@ -3694,6 +3703,12 @@ html, body {
       }
       if (this.phase === "complete") {
         this._title = Math.min(1, this._title + dt / 1.2);
+        const cx = this.game.W / 2;
+        const cy = this.game.H * 0.46 + BTN_DY;
+        const dist = Math.hypot(this.game.input.x - cx, this.game.input.y - cy);
+        const near = Math.max(0, 1 - dist / 160);
+        const target = near * near;
+        this._btnGlow += (target - this._btnGlow) * Math.min(1, dt * 9);
       }
     }
     // ---- 绘制 ----
@@ -3708,7 +3723,7 @@ html, body {
       }
       if (this._title > 0) this._drawTitle(ctx);
     }
-    /** 结局字卡（黑屏之上，只放作品名，不写剧情台词） */
+    /** 结局字卡（黑屏之上：只有作品名 + 一个「重新开始」文字按钮） */
     _drawTitle(ctx) {
       const W = this.game.W;
       const H = this.game.H;
@@ -3719,13 +3734,87 @@ html, body {
       ctx.shadowColor = "rgba(255, 236, 190, 0.35)";
       ctx.shadowBlur = 26;
       ctx.fillStyle = "rgba(255, 252, 240, 0.94)";
-      ctx.font = '600 48px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText("升天许可", W / 2, H * 0.46);
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = "rgba(236, 232, 222, 0.5)";
-      ctx.font = '400 14px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText("［原型演示结束］", W / 2, H * 0.46 + 52);
+      ctx.font = CARD_FONT;
+      ctx.fillText(CARD_TITLE, W / 2, H * 0.46);
+      const btnK = Math.max(0, Math.min(1, (this._title - 0.45) / 0.55));
+      if (btnK > 0.01) {
+        const cx = W / 2;
+        const cy = H * 0.46 + BTN_DY;
+        ctx.globalAlpha = this._title * btnK;
+        ctx.font = BTN_FONT;
+        const tw = this._measureSpaced(ctx, BTN_LABEL, BTN_TRACKING);
+        this._btn = { x: cx - tw / 2 - 18, y: cy - 26, w: tw + 36, h: 52 };
+        const g = this._btnGlow;
+        const pop = 1 + 0.06 * g;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(pop, pop);
+        if (g > 0.01) {
+          ctx.lineJoin = "round";
+          ctx.lineWidth = 1.4 + 0.8 * g;
+          ctx.strokeStyle = `rgba(255, 255, 255, ${0.45 * g})`;
+          ctx.shadowColor = `rgba(255, 255, 255, ${0.9 * g})`;
+          ctx.shadowBlur = 14 + 30 * g;
+          ctx.shadowOffsetY = 0;
+          this._strokeSpaced(ctx, BTN_LABEL, 0, 0, BTN_TRACKING);
+        } else {
+          ctx.shadowColor = "rgba(255, 236, 190, 0.30)";
+          ctx.shadowBlur = 12;
+          ctx.shadowOffsetY = 0;
+        }
+        ctx.fillStyle = `rgba(255, 252, 242, ${0.72 + 0.28 * Math.max(g, btnK)})`;
+        this._drawSpaced(ctx, BTN_LABEL, 0, 0, BTN_TRACKING);
+        ctx.restore();
+      }
       ctx.restore();
+    }
+    /** canvas 没有 letter-spacing，逐字排（和标题页同一套做法） */
+    _charsWidth(ctx, text, tracking) {
+      const chars = [...text];
+      const total = chars.reduce((a, c) => a + ctx.measureText(c).width, 0);
+      return total + tracking * (chars.length - 1);
+    }
+    _measureSpaced(ctx, text, tracking) {
+      return this._charsWidth(ctx, text, tracking);
+    }
+    _drawSpaced(ctx, text, cx, cy, tracking) {
+      const chars = [...text];
+      const widths = chars.map((c) => ctx.measureText(c).width);
+      const total = widths.reduce((a, b) => a + b, 0) + tracking * (chars.length - 1);
+      let x = cx - total / 2;
+      for (let i = 0; i < chars.length; i += 1) {
+        ctx.fillText(chars[i], x, cy);
+        x += widths[i] + tracking;
+      }
+    }
+    /** 同上，只描边（hover 时把字"涨"起来，配合白色发光） */
+    _strokeSpaced(ctx, text, cx, cy, tracking) {
+      const chars = [...text];
+      const widths = chars.map((c) => ctx.measureText(c).width);
+      const total = widths.reduce((a, b) => a + b, 0) + tracking * (chars.length - 1);
+      let x = cx - total / 2;
+      for (let i = 0; i < chars.length; i += 1) {
+        ctx.strokeText(chars[i], x, cy);
+        x += widths[i] + tracking;
+      }
+    }
+    /** 结局页点击：只有「重新开始」热区里的点击才算数 */
+    _onPointerDown({ x, y }) {
+      if (this.phase !== "complete" || !this._btn) return;
+      const b = this._btn;
+      if (x < b.x || x > b.x + b.w || y < b.y || y > b.y + b.h) return;
+      this._restart();
+    }
+    /** 回到最开始的标题页（不是重开第一关：用户要的是「最开始的界面」） */
+    async _restart() {
+      if (this._restarting) return;
+      this._restarting = true;
+      this.game.state = "TRANSITION";
+      if (this.game.dialogue.active) this.game.dialogue.close();
+      await this.game.transition.blackout("", 380);
+      this.game.switchScene("title");
+      await this.game.transition.fadeIn(720);
+      this._restarting = false;
     }
   };
 
