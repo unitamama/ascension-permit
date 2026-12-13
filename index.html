@@ -1538,8 +1538,8 @@ html, body {
 
   // js/scenes/Title.js
   var LABEL = "开始游戏";
-  var FONT = '600 42px "Songti SC", "STSong", "SimSun", "Times New Roman", serif';
-  var TRACKING = 18;
+  var FONT = '300 14px "PingFang SC", "Microsoft YaHei Light", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans SC", sans-serif';
+  var TRACKING = 7;
   var Title = class extends Scene {
     constructor(game2) {
       super(game2, { id: "title", name: "标题页 · 开始游戏" });
@@ -1624,39 +1624,39 @@ html, body {
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       if (glow > 0.01) {
-        const r = 160 + 80 * glow;
+        const r = 62 + 34 * glow;
         const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-        halo.addColorStop(0, `rgba(255, 255, 255, ${0.26 * glow})`);
-        halo.addColorStop(0.55, `rgba(240, 248, 255, ${0.1 * glow})`);
+        halo.addColorStop(0, `rgba(255, 255, 255, ${0.3 * glow})`);
+        halo.addColorStop(0.55, `rgba(240, 248, 255, ${0.12 * glow})`);
         halo.addColorStop(1, "rgba(240, 248, 255, 0)");
         ctx.fillStyle = halo;
         ctx.beginPath();
-        ctx.ellipse(0, 0, r, r * 0.52, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, r, r * 0.62, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.lineJoin = "round";
       if (glow > 0.01) {
-        ctx.lineWidth = 2.2 + 0.8 * glow;
-        ctx.strokeStyle = `rgba(255, 255, 255, ${0.55 * glow})`;
+        ctx.lineWidth = 0.9 + 0.5 * glow;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.45 * glow})`;
         ctx.shadowColor = `rgba(255, 255, 255, ${0.95 * glow})`;
-        ctx.shadowBlur = 20 + 34 * glow;
+        ctx.shadowBlur = 10 + 16 * glow;
         ctx.shadowOffsetY = 0;
         this._strokeLabel(ctx, LABEL, 0, 0, TRACKING);
       }
       ctx.fillStyle = `rgba(255, 255, 255, ${0.94 + 0.06 * breathe})`;
       if (glow > 0.01) {
         ctx.shadowColor = `rgba(255, 255, 255, ${0.85 * glow})`;
-        ctx.shadowBlur = 18 + 30 * glow;
+        ctx.shadowBlur = 12 + 20 * glow;
         ctx.shadowOffsetY = 0;
         this._drawLabel(ctx, LABEL, 0, 0, TRACKING);
       } else {
-        ctx.shadowColor = "rgba(8, 16, 32, 0.62)";
-        ctx.shadowBlur = 4;
+        ctx.shadowColor = "rgba(8, 16, 32, 0.70)";
+        ctx.shadowBlur = 3;
         ctx.shadowOffsetY = 1;
         this._drawLabel(ctx, LABEL, 0, 0, TRACKING);
-        ctx.shadowColor = "rgba(8, 16, 32, 0.42)";
-        ctx.shadowBlur = 24;
-        ctx.shadowOffsetY = 2;
+        ctx.shadowColor = "rgba(8, 16, 32, 0.45)";
+        ctx.shadowBlur = 11;
+        ctx.shadowOffsetY = 1;
         this._drawLabel(ctx, LABEL, 0, 0, TRACKING);
       }
       ctx.restore();
@@ -3064,29 +3064,15 @@ html, body {
       ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.restore();
     }
-    /** 门口地面被光环照亮的一小片（让"照门"这件事有反馈） */
-    drawSpill(ctx) {
-      const t = this.through;
-      if (t <= 0.01) return;
-      const r = this.windowRect;
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      const g = ctx.createRadialGradient(
-        r.x + r.w / 2,
-        r.y + r.h,
-        6,
-        r.x + r.w / 2,
-        r.y + r.h,
-        150
-      );
-      g.addColorStop(0, `rgba(255, 236, 196, ${0.16 * t})`);
-      g.addColorStop(1, "rgba(255, 236, 196, 0)");
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.ellipse(r.x + r.w / 2, r.y + r.h + 26, 76, 30, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+    /**
+     * 门口那块「被光照亮的小片」已经不画了。
+     *
+     * 原来这里是 windowRect 下方 26px 处的 76×30 椭圆，用 globalCompositeOperation
+     * 'lighter' 叠一层暖白——在深绿门板上读起来就是一块**发白的椭圆**，
+     * 而且只在照亮观察窗之后才浮现，很容易被当成"门后的人影"。
+     * 关卡的读法只需要：窗户透光 → 窗里浮出黑影 → 说话。
+     * 门外地面上有没有一块光斑，对叙事没有帮助，反而抢了那团黑影。
+     */
   };
 
   // js/objects/BehindDoorFigure.js
@@ -3263,7 +3249,6 @@ html, body {
       this.figure.draw(ctx);
       ctx.restore();
       this.door.drawGlass(ctx);
-      this.door.drawSpill(ctx);
       this.light.drawMask(ctx);
       this.light.drawHalo(ctx);
     }
@@ -3557,10 +3542,11 @@ html, body {
   var BG_AFTER = "scenes/ending_rooftop_3.webp";
   var BG_LAST = "scenes/ending_rooftop_4.webp";
   var BG_HOLD_MS = 3e3;
+  var THIN = '"PingFang SC", "Microsoft YaHei Light", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans SC", sans-serif';
   var CARD_TITLE = "上升许可";
-  var CARD_FONT = '600 48px "PingFang SC", "Microsoft YaHei", sans-serif';
+  var CARD_FONT = `300 48px ${THIN}`;
   var BTN_LABEL = "重新开始";
-  var BTN_FONT = '600 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+  var BTN_FONT = `300 22px ${THIN}`;
   var BTN_TRACKING = 8;
   var BTN_DY = 104;
   var Level4 = class extends Scene {
@@ -3745,21 +3731,17 @@ html, body {
         const tw = this._measureSpaced(ctx, BTN_LABEL, BTN_TRACKING);
         this._btn = { x: cx - tw / 2 - 18, y: cy - 26, w: tw + 36, h: 52 };
         const g = this._btnGlow;
-        const pop = 1 + 0.06 * g;
+        const pop = 1 + 0.04 * g;
         ctx.save();
         ctx.translate(cx, cy);
         ctx.scale(pop, pop);
         if (g > 0.01) {
-          ctx.lineJoin = "round";
-          ctx.lineWidth = 1.4 + 0.8 * g;
-          ctx.strokeStyle = `rgba(255, 255, 255, ${0.45 * g})`;
-          ctx.shadowColor = `rgba(255, 255, 255, ${0.9 * g})`;
-          ctx.shadowBlur = 14 + 30 * g;
+          ctx.shadowColor = `rgba(255, 255, 255, ${0.8 * g})`;
+          ctx.shadowBlur = 7 + 11 * g;
           ctx.shadowOffsetY = 0;
-          this._strokeSpaced(ctx, BTN_LABEL, 0, 0, BTN_TRACKING);
         } else {
           ctx.shadowColor = "rgba(255, 236, 190, 0.30)";
-          ctx.shadowBlur = 12;
+          ctx.shadowBlur = 10;
           ctx.shadowOffsetY = 0;
         }
         ctx.fillStyle = `rgba(255, 252, 242, ${0.72 + 0.28 * Math.max(g, btnK)})`;
@@ -3784,17 +3766,6 @@ html, body {
       let x = cx - total / 2;
       for (let i = 0; i < chars.length; i += 1) {
         ctx.fillText(chars[i], x, cy);
-        x += widths[i] + tracking;
-      }
-    }
-    /** 同上，只描边（hover 时把字"涨"起来，配合白色发光） */
-    _strokeSpaced(ctx, text, cx, cy, tracking) {
-      const chars = [...text];
-      const widths = chars.map((c) => ctx.measureText(c).width);
-      const total = widths.reduce((a, b) => a + b, 0) + tracking * (chars.length - 1);
-      let x = cx - total / 2;
-      for (let i = 0; i < chars.length; i += 1) {
-        ctx.strokeText(chars[i], x, cy);
         x += widths[i] + tracking;
       }
     }
