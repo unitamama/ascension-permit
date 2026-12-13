@@ -1138,7 +1138,7 @@ html, body {
     _bindFirstGesture() {
       if (this._unlockBound || !this._audio) return;
       this._unlockBound = true;
-      const events = ["pointerdown", "mousedown", "touchstart", "keydown", "click"];
+      const events = ["pointerdown", "pointerup", "mousedown", "touchstart", "touchend", "keydown", "click"];
       const unlock = () => {
         if (!this._audio || !this.running) return;
         const p = this._audio.play();
