@@ -1,0 +1,3288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <!-- 线上版：素材 ./assets/、音乐 ./audio/（由 _build_standalone.py --external 生成） -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>光之叙事 · 原型 V1.2（第一～四关 · 含结尾）</title>
+  <style>
+/* style.css — 原型样式
+ *
+ * UI 尺寸统一乘以 --ui-scale（由 main.js 按 cover 缩放倍数计算），
+ * 这样「14 号字」在逻辑分辨率里就是 14px，舞台放大后等比放大，
+ * 不会出现窗口一大字号就显得很小的问题。
+ */
+
+* { box-sizing: border-box; }
+
+:root { --ui-scale: 1; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: #0a0b10;
+  overflow: hidden;
+  font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  color: #e8ecf4;
+}
+
+/* 舞台铺满整个视口：画面按 cover 缩放，宁可裁掉边缘也不要黑边 */
+#stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #12141b;
+  overflow: hidden;
+}
+
+/**
+ * 画布尺寸由 main.js 里的 applyStageScale() 写成具体像素：
+ *   scale = max(视口宽/1280, 视口高/720)  →  1280×720 的画面铺满窗口，超出部分裁掉。
+ * 这样画布的 CSS 盒子就等于实际画面区域，鼠标坐标换算仍然准确。
+ */
+#game {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: block;
+  width: 1280px;
+  height: 720px;
+  cursor: none; /* 鼠标由光环代替 */
+}
+
+/* 顶部提示 */
+/* 提示文字：画面偏下的底部，14 号纯文字（不要胶囊底板） */
+#hint {
+  position: absolute;
+  z-index: 7;
+  left: 50%;
+  bottom: calc(30px * var(--ui-scale));
+  transform: translateX(-50%);
+  padding: 0;
+  font-size: calc(14px * var(--ui-scale));
+  letter-spacing: 0.1em;
+  /* 纯白文字，不要阴影、不要立体感 */
+  color: #ffffff;
+  background: none;
+  border: none;
+  border-radius: 0;
+  text-shadow: none;
+  font-weight: 400;
+  font-style: normal;
+  pointer-events: none;
+  white-space: nowrap;
+  transition: opacity 0.3s;
+}
+
+/* 没有提示文字时整块隐去 */
+#hint:empty { opacity: 0; }
+
+/* 对话时提示让位，避免和对话框叠字 */
+#stage:has(#dialogue.show) #hint { opacity: 0; }
+
+/* 聚焦蓄能进度条 */
+#focus-wrap {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 220px;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 99px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+
+#focus-progress {
+  height: 100%;
+  width: 0%;
+  /* 半透明浅黄，不刺眼 */
+  background: linear-gradient(90deg, rgba(255, 226, 150, 0.42), rgba(255, 244, 205, 0.62));
+  border-radius: 99px;
+  transition: width 0.08s linear;
+}
+
+/* 重开按钮（调试用）：右上角，避免压住对话提示 */
+#restart {
+  position: absolute;
+  z-index: 6;
+  right: 16px;
+  top: 16px;
+  width: 42px;
+  height: 42px;
+  font-size: 20px;
+  cursor: pointer;
+  color: #f3e6c4;
+  background: rgba(28, 31, 42, 0.8);
+  border: 1px solid rgba(255, 216, 138, 0.35);
+  border-radius: 10px;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+#restart:hover {
+  background: rgba(48, 52, 68, 0.9);
+  border-color: rgba(255, 216, 138, 0.7);
+}
+
+/* ============ 对话框 ============
+ * 白色 50% 半透明 + 黑色 14 号字 + 打字机逐字
+ * 左侧人物立绘从对话框后方探出，名字在面板左上角
+ */
+#dialogue {
+  position: absolute;
+  z-index: 8;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: calc(1600px * var(--ui-scale));
+  margin: 0 auto;
+  padding: 0 calc(46px * var(--ui-scale)) calc(26px * var(--ui-scale)) calc(38px * var(--ui-scale));
+  display: none;
+  align-items: flex-end;
+  cursor: pointer;
+}
+
+#dialogue.show { display: flex; }
+
+/* 立绘：站在对话框左侧，底部贴住舞台底边，微微压住面板边缘（尺寸放大） */
+.dlg-portrait {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: calc(300px * var(--ui-scale));
+  height: calc(420px * var(--ui-scale));
+  margin-right: calc(-22px * var(--ui-scale));
+  margin-bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.dlg-portrait img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  object-position: bottom center;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.28));
+  transition: opacity 0.18s;
+}
+
+.dlg-portrait.empty { display: none; }
+
+/* 对话框面板：白色 50% 半透明 */
+.dlg-panel {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: calc(116px * var(--ui-scale));
+  padding: calc(38px * var(--ui-scale)) calc(30px * var(--ui-scale)) calc(30px * var(--ui-scale)) calc(28px * var(--ui-scale));
+  background: rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: calc(5px * var(--ui-scale));
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  box-shadow: 0 6px 26px rgba(0, 0, 0, 0.16);
+  color: #111;
+}
+
+/* 人名：面板内左上角 */
+.dlg-name {
+  position: absolute;
+  left: calc(26px * var(--ui-scale));
+  top: calc(13px * var(--ui-scale));
+  padding-left: calc(9px * var(--ui-scale));
+  font-size: calc(14px * var(--ui-scale));
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+  color: #111;
+  border-left: calc(3px * var(--ui-scale)) solid rgba(17, 17, 17, 0.55);
+  background: none;
+}
+
+.dlg-name:empty { display: none; }
+
+/* 正文：黑色 14 号，打字机 */
+.dlg-text {
+  font-size: calc(14px * var(--ui-scale));
+  line-height: 1.9;
+  letter-spacing: 0.02em;
+  color: #111;
+  white-space: pre-wrap;
+  min-height: calc(53px * var(--ui-scale));
+}
+
+/* 打字机光标 */
+.dlg-text.typing::after {
+  content: "▍";
+  margin-left: 2px;
+  opacity: 0.75;
+  animation: caret 0.75s steps(1) infinite;
+}
+
+@keyframes caret {
+  0%, 49% { opacity: 0.75; }
+  50%, 100% { opacity: 0; }
+}
+
+.dlg-hint {
+  position: absolute;
+  right: calc(16px * var(--ui-scale));
+  bottom: calc(8px * var(--ui-scale));
+  font-size: calc(12px * var(--ui-scale));
+  color: rgba(0, 0, 0, 0.42);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.dlg-hint.show { opacity: 1; }
+
+/* 选择分支：竖排两个按钮，出现在正文下方 */
+.dlg-choices {
+  display: none;
+  flex-direction: column;
+  gap: calc(9px * var(--ui-scale));
+  margin-top: calc(12px * var(--ui-scale));
+}
+
+.dlg-choices.show { display: flex; }
+
+.dlg-choice {
+  font-family: inherit;
+  font-size: calc(14px * var(--ui-scale));
+  line-height: 1.5;
+  text-align: left;
+  color: #111;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(17, 17, 17, 0.28);
+  border-radius: calc(4px * var(--ui-scale));
+  padding: calc(9px * var(--ui-scale)) calc(14px * var(--ui-scale));
+  cursor: pointer;
+  transition: background 0.16s, transform 0.12s;
+}
+
+.dlg-choice:hover {
+  background: rgba(255, 248, 228, 0.92);
+  transform: translateX(calc(3px * var(--ui-scale)));
+}
+
+.dlg-choice:active { background: rgba(255, 236, 190, 0.95); }
+
+/* 转场黑幕 */
+#transition {
+  position: absolute;
+  z-index: 20;
+  inset: 0;
+  background: #05060a;
+  opacity: 0;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.transition-text {
+  white-space: pre-line;
+  text-align: center;
+  font-size: clamp(18px, 2.4vw, 30px);
+  line-height: 1.8;
+  letter-spacing: 0.08em;
+  color: #f3e6c4;
+}
+
+/* 调试标签 */
+#badge {
+  position: absolute;
+  z-index: 6;
+  left: 18px;
+  top: 18px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: rgba(232, 236, 244, 0.45);
+  pointer-events: none;
+}
+
+/* ---- 启动失败提示：把"黑屏"变成一句能看懂的话 ---- */
+#boot-error {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle at 50% 38%, #1b1f2b, #0a0b10 72%);
+  cursor: default;
+}
+
+#boot-error.show { display: flex; }
+
+.boot-card {
+  max-width: calc(580px * var(--ui-scale));
+  padding: calc(28px * var(--ui-scale)) calc(32px * var(--ui-scale));
+  border: 1px solid rgba(255, 216, 138, 0.26);
+  border-radius: calc(12px * var(--ui-scale));
+  background: rgba(22, 25, 34, 0.92);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+}
+
+.boot-card h2 {
+  margin: 0 0 calc(14px * var(--ui-scale));
+  font-size: calc(20px * var(--ui-scale));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #ffd88a;
+}
+
+.boot-card p {
+  margin: 0 0 calc(10px * var(--ui-scale));
+  font-size: calc(14px * var(--ui-scale));
+  line-height: 1.8;
+  color: #cfd6e4;
+}
+
+.boot-card .boot-fix { color: #f3e6c4; }
+.boot-card .boot-alt { color: #8f97a8; }
+
+.boot-card code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffd88a;
+  font-size: calc(13px * var(--ui-scale));
+}
+
+.boot-card b { color: #ffd88a; }
+
+
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <!-- 场景画布：鼠标渲染为光环 -->
+    <canvas id="game"></canvas>
+
+    <!-- 顶部操作提示（内容由场景按剧本设置；默认空） -->
+    <div id="hint"></div>
+
+    <!-- 聚焦蓄能进度条 -->
+    <div id="focus-wrap">
+      <div id="focus-progress"></div>
+    </div>
+
+    <!-- 重开按钮（调试用） -->
+    <button id="restart" title="重新开始第一关">↺</button>
+
+    <!-- 对话 UI：左侧立绘 + 白色半透明对话框 -->
+    <div id="dialogue">
+      <div class="dlg-portrait"><img id="dlg-portrait-img" alt="" /></div>
+      <div class="dlg-panel">
+        <div class="dlg-name"></div>
+        <div class="dlg-text"></div>
+        <div class="dlg-choices"></div>
+        <div class="dlg-hint">点击继续 ▸</div>
+      </div>
+    </div>
+
+    <!-- 转场黑幕 -->
+    <div id="transition">
+      <div class="transition-text"></div>
+    </div>
+
+    <!-- 左上角调试标签 -->
+    <div id="badge">原型 · 第一～四关</div>
+
+    <!--
+      启动失败提示：ES Modules 在 file:// 下会被浏览器安全策略拦掉，
+      页面就只剩一片黑。这里把原因和解决办法直接显示出来，避免"黑屏无提示"。
+    -->
+    <div id="boot-error">
+      <div class="boot-card">
+        <h2>画面没有启动</h2>
+        <p data-reason></p>
+        <p class="boot-fix">正确打开方式：双击本目录里的 <b>启动游戏.bat</b>，
+          它会自动起一个本地服务并打开浏览器。</p>
+        <p class="boot-alt">或者在本目录执行 <code>python -m http.server 8137</code>，
+          再访问 <code>http://127.0.0.1:8137/index.html</code></p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 启动守卫：把"黑屏"变成一句能看懂的话
+    //
+    // 坑：页面里有个 <canvas id="game">，浏览器会把 id 变成全局变量 window.game，
+    // 所以不能拿 window.game 判断启动成功，必须用 main.js 明确打的 __GAME_READY__ 标记。
+    (function () {
+      var el = document.getElementById('boot-error');
+      var reason = el && el.querySelector('[data-reason]');
+      var t0 = Date.now();
+      var failed = false;
+
+      function show(msg) {
+        if (!el) return;
+        if (reason && msg) reason.textContent = msg;
+        el.classList.add('show');
+        failed = true;
+      }
+      function hide() {
+        if (el) el.classList.remove('show');
+      }
+
+      // 资源级失败（模块脚本被 CORS 拦、404、CSS 缺失）—— 立刻给结论
+      window.addEventListener('error', function (e) {
+        if (!e || !e.target) return;
+        var tag = e.target.tagName;
+        if (tag === 'SCRIPT') {
+          show(location.protocol === 'file:'
+            ? '这个页面是「双击文件」打开的（file://）。浏览器的安全策略不允许这种方式加载 ES Module 脚本，所以画面起不来。'
+            : '游戏脚本加载失败（路径不对、文件缺失，或被网络拦截）。');
+        } else if (tag === 'LINK') {
+          show('样式表加载失败，页面会显示为空白/黑屏。');
+        }
+      }, true);
+
+      // 兜底轮询：真正跑起来（__GAME_READY__）才收提示，否则 6 秒后给结论
+      var timer = setInterval(function () {
+        if (window.__GAME_READY__) {
+          hide();
+          clearInterval(timer);
+          return;
+        }
+        if (!failed && Date.now() - t0 > 6000) {
+          show('游戏脚本没有启动（可能文件缺失、路径不对，或浏览器版本过旧）。');
+          clearInterval(timer);
+        }
+      }, 250);
+    })();
+  </script>
+
+  <script>
+(() => {
+  // js/core/EventBus.js
+  var EventBus = class {
+    constructor() {
+      this._map = /* @__PURE__ */ new Map();
+    }
+    /** 订阅事件，返回取消订阅函数 */
+    on(event, handler) {
+      if (!this._map.has(event)) this._map.set(event, /* @__PURE__ */ new Set());
+      this._map.get(event).add(handler);
+      return () => this.off(event, handler);
+    }
+    /** 只订阅一次 */
+    once(event, handler) {
+      const off = this.on(event, (payload) => {
+        off();
+        handler(payload);
+      });
+      return off;
+    }
+    off(event, handler) {
+      const set = this._map.get(event);
+      if (set) set.delete(handler);
+    }
+    emit(event, payload) {
+      const set = this._map.get(event);
+      if (!set) return;
+      for (const handler of [...set]) {
+        try {
+          handler(payload);
+        } catch (err) {
+          console.error(`[EventBus] handler error on "${event}"`, err);
+        }
+      }
+    }
+    clear(event) {
+      if (event) this._map.delete(event);
+      else this._map.clear();
+    }
+  };
+  var bus = new EventBus();
+
+  // js/core/config.js
+  var CONFIG = {
+    // 逻辑分辨率（渲染时按此坐标系绘制，CSS 负责 cover 缩放到窗口）
+    view: {
+      width: 1280,
+      height: 720
+    },
+    /**
+     * 远程美术素材基址。
+     * 留空 → 使用本地 ./assets/ 目录（当前美术已接入，走本地副本）。
+     * 正式素材部署到 EdgeOne 并绑定自定义域名后，填入形如
+     * 'https://<你的域名>/' 的地址；物件通过 ASSET(path) 自动拼接读取。
+     *
+     * 当前素材站（预览域名，token 3 小时有效，仅验证通道用）：
+     *   https://light-narrative-assets-ezscy4yy.edgeone.run
+     * 详见 game/DEPLOYMENT.md。生产环境请绑定自定义域名后再填这里。
+     */
+    assetsBaseUrl: "",
+    /** assetsBaseUrl 为空时使用的本地素材目录（相对 index.html） */
+    localAssetsBase: "./assets/",
+    /** 音频基址（留空 → 本地 ./audio/；部署后可指向 CDN 目录） */
+    audioBaseUrl: "",
+    localAudioBase: "./audio/",
+    // 灰盒配色（深色场景 + 暖色光）
+    colors: {
+      bgTop: "#20242e",
+      bgBottom: "#12141b",
+      ground: "#2b3040",
+      gray: "#8a90a0",
+      grayDark: "#5b6272",
+      grayLight: "#b9c0cf",
+      outline: "#0d0f14",
+      warm: "#ffd88a",
+      warmCore: "#fff4d0",
+      flame: "#ff9d3c",
+      focus: "#fff2b8",
+      text: "#e8ecf4"
+    },
+    // 光源系统参数
+    light: {
+      radius: 190,
+      // 中心照明半径
+      softness: 0.5,
+      // 边缘柔和度 0~1
+      haloRadius: 30,
+      // 外围装饰光环半径
+      haloThickness: 5,
+      // 光环线宽
+      followEase: 0.28,
+      // 跟随平滑系数（0~1，越大越跟手）
+      ambient: 0.28
+      // 场景基础环境光强度（第一关用）
+    },
+    // 凸透镜聚焦参数
+    focus: {
+      focalY: 70,
+      // 焦点位于透镜中心下方距离（传 null 时由「透镜→灯芯」自动反算）
+      xGain: 1.25,
+      // 焦点 X 相对光源 X 偏移的放大系数
+      igniteTime: 1.4,
+      // 聚焦光斑持续照射灯芯的秒数
+      hitTolerance: 26,
+      // 光斑命中灯芯的容差（像素）
+      sourceMaxOffsetX: 150,
+      // 光源相对透镜的最大水平偏移（判定有效照射）
+      sourceMinAbove: 25
+      // 光源需在透镜上方至少多少像素
+    },
+    // 转场时长（毫秒）
+    transition: {
+      fade: 600,
+      hold: 500
+    }
+  };
+  function ASSET(path) {
+    let key = String(path).replace(/^\.\//, "").replace(/^\/+/, "");
+    key = key.replace(/^assets\//, "");
+    const map = typeof window !== "undefined" ? window.__ASSET_DATA__ : null;
+    if (map && map[key]) return map[key];
+    const base = CONFIG.assetsBaseUrl || CONFIG.localAssetsBase;
+    if (!base) return "";
+    return base.replace(/\/$/, "") + "/" + key;
+  }
+  function AUDIO(path) {
+    const key = String(path).replace(/^\.\//, "").replace(/^\/+/, "");
+    const map = typeof window !== "undefined" ? window.__AUDIO_DATA__ : null;
+    if (map && map[key]) return map[key];
+    const base = CONFIG.audioBaseUrl || CONFIG.localAudioBase;
+    if (!base) return "";
+    return base.replace(/\/$/, "") + "/" + key.replace(/^audio\//, "");
+  }
+
+  // js/systems/Transition.js
+  var Transition = class {
+    constructor(el) {
+      this.el = el;
+      this.textEl = el ? el.querySelector(".transition-text") : null;
+    }
+    _animate(to, ms) {
+      return new Promise((resolve) => {
+        if (!this.el) return resolve();
+        this.el.style.transition = `opacity ${ms}ms ease`;
+        void this.el.offsetWidth;
+        this.el.style.opacity = String(to);
+        setTimeout(resolve, ms + 30);
+      });
+    }
+    /** 画面变黑 */
+    async fadeOut(ms = 600) {
+      if (this.el) this.el.style.pointerEvents = "auto";
+      await this._animate(1, ms);
+    }
+    /** 画面变亮 */
+    async fadeIn(ms = 600) {
+      await this._animate(0, ms);
+      this.setText("");
+      if (this.el) this.el.style.pointerEvents = "none";
+    }
+    /** 全黑并可选显示提示文字（如「停电了……点亮光源。」） */
+    async blackout(text = "", ms = 600) {
+      await this.fadeOut(ms);
+      this.setText(text);
+    }
+    setText(text) {
+      if (this.textEl) this.textEl.textContent = text || "";
+    }
+    /** 立即清屏为透明 */
+    reset() {
+      if (!this.el) return;
+      this.el.style.transition = "none";
+      this.el.style.opacity = "0";
+      this.setText("");
+      this.el.style.pointerEvents = "none";
+    }
+  };
+
+  // js/core/Game.js
+  var Game = class {
+    constructor({ canvas: canvas2, transitionEl: transitionEl2 }) {
+      this.canvas = canvas2;
+      this.ctx = canvas2.getContext("2d");
+      this.W = CONFIG.view.width;
+      this.H = CONFIG.view.height;
+      canvas2.width = this.W;
+      canvas2.height = this.H;
+      this.transition = new Transition(transitionEl2);
+      this.scenes = /* @__PURE__ */ new Map();
+      this.scene = null;
+      this.running = false;
+      this.lastTs = 0;
+      this.time = 0;
+      this.state = "BOOT";
+      this.input = {
+        x: this.W / 2,
+        y: this.H / 2,
+        dx: 0,
+        dy: 0,
+        down: false,
+        inside: false
+      };
+      this._bindInput();
+      this._loop = this._loop.bind(this);
+    }
+    registerScene(id, factory) {
+      this.scenes.set(id, factory);
+    }
+    switchScene(id, opts = {}) {
+      const factory = this.scenes.get(id);
+      if (!factory) {
+        console.error(`[Game] 未注册场景: ${id}`);
+        return null;
+      }
+      if (this.scene && this.scene.exit) this.scene.exit();
+      this.scene = factory(this, opts);
+      if (this.scene.enter) this.scene.enter();
+      bus.emit("scene:changed", { id, scene: this.scene });
+      return this.scene;
+    }
+    start(sceneId) {
+      this.switchScene(sceneId);
+      this.state = "PLAYING";
+      if (!this.running) {
+        this.running = true;
+        this.lastTs = performance.now();
+        requestAnimationFrame(this._loop);
+      }
+    }
+    _loop(ts) {
+      if (!this.running) return;
+      let dt = (ts - this.lastTs) / 1e3;
+      this.lastTs = ts;
+      if (dt > 0.05) dt = 0.05;
+      this.time += dt;
+      this.ctx.clearRect(0, 0, this.W, this.H);
+      if (this.scene) {
+        this.scene.update(dt);
+        this.scene.draw(this.ctx);
+      }
+      requestAnimationFrame(this._loop);
+    }
+    _toLogical(clientX, clientY) {
+      const rect = this.canvas.getBoundingClientRect();
+      return {
+        x: (clientX - rect.left) / rect.width * this.W,
+        y: (clientY - rect.top) / rect.height * this.H
+      };
+    }
+    _bindInput() {
+      const cv = this.canvas;
+      cv.addEventListener("mousemove", (e) => {
+        const p = this._toLogical(e.clientX, e.clientY);
+        const dx = p.x - this.input.x;
+        const dy = p.y - this.input.y;
+        this.input.x = p.x;
+        this.input.y = p.y;
+        this.input.dx = dx;
+        this.input.dy = dy;
+        this.input.inside = true;
+        bus.emit("input:move", { x: p.x, y: p.y, dx, dy });
+      });
+      cv.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        const p = this._toLogical(e.clientX, e.clientY);
+        this.input.down = true;
+        bus.emit("input:down", { x: p.x, y: p.y });
+      });
+      window.addEventListener("mouseup", (e) => {
+        if (e.button !== 0) return;
+        const p = this._toLogical(e.clientX, e.clientY);
+        this.input.down = false;
+        bus.emit("input:up", { x: p.x, y: p.y });
+      });
+      cv.addEventListener("mouseleave", () => {
+        this.input.inside = false;
+        bus.emit("input:leave", {});
+      });
+      cv.addEventListener("touchstart", (e) => {
+        if (!e.touches.length) return;
+        const p = this._toLogical(e.touches[0].clientX, e.touches[0].clientY);
+        this.input.x = p.x;
+        this.input.y = p.y;
+        this.input.down = true;
+        bus.emit("input:move", { x: p.x, y: p.y, dx: 0, dy: 0 });
+        bus.emit("input:down", { x: p.x, y: p.y });
+        e.preventDefault();
+      }, { passive: false });
+      cv.addEventListener("touchmove", (e) => {
+        if (!e.touches.length) return;
+        const p = this._toLogical(e.touches[0].clientX, e.touches[0].clientY);
+        this.input.x = p.x;
+        this.input.y = p.y;
+        bus.emit("input:move", { x: p.x, y: p.y, dx: 0, dy: 0 });
+        e.preventDefault();
+      }, { passive: false });
+      cv.addEventListener("touchend", (e) => {
+        this.input.down = false;
+        bus.emit("input:up", { x: this.input.x, y: this.input.y });
+        e.preventDefault();
+      }, { passive: false });
+    }
+  };
+
+  // js/data/dialogues.js
+  var CHAR = {
+    daisy: "characters/daisy.webp",
+    teacher: "characters/teacher.webp",
+    /** 董事长（黑高领 + 深色西装 + 电话，源文件「母亲.png」） */
+    chairman: "characters/chairman.webp"
+  };
+  var ME = { speaker: "我", portrait: "" };
+  var DAISY = { speaker: "黛西", portrait: CHAR.daisy };
+  var TEACHER = { speaker: "老师", portrait: CHAR.teacher };
+  var CHAIRMAN = { speaker: "董事长", portrait: CHAR.chairman };
+  var NARR = { speaker: "", portrait: "" };
+  var DIALOGUES = {
+    /**
+     * 第一关：点燃蛋糕蜡烛之后。
+     * 严格按剧本：黛西发问 → 我内心独白 → 二选一 → 汇入后续剧情 → 许愿后接黑屏转场。
+     */
+    Dialogue_Level1: {
+      speaker: "黛西",
+      portrait: CHAR.daisy,
+      lines: [
+        { ...DAISY, text: "你……你怎么会在这里？" },
+        { ...ME, text: "她怎么一副惊慌失措的样子？" },
+        {
+          ...ME,
+          text: "",
+          choices: [
+            "你先别紧张，把事情解释清楚！",
+            "别再隐瞒了！把你知道的都说出来！"
+          ]
+        },
+        { ...DAISY, text: "看清楚了，我手里拿的只是生日蛋糕上的蜡烛。" },
+        { ...ME, text: "什么嘛，原来地上的蛋糕是你放的呀！快把它捡起来吧！" },
+        { ...DAISY, text: "没错……这是大家一起准备的。生日快乐！" },
+        { ...DAISY, text: "幸好你愿意听我解释，不然我就真的要被大家误会了。" },
+        { ...ME, text: "嗯？什么意思？" },
+        { ...DAISY, text: "大家都以为我和安琪闹了别扭，怎么可能呢？我们可是最好的朋友。" },
+        { ...DAISY, text: "更何况，今天还是安琪的生日，我怎么会偏偏在这种日子和她生气呢？" },
+        { ...DAISY, text: "来，许个愿吧……" }
+      ]
+    },
+    /**
+     * 第二关：点亮天花板蜡烛灯、看清失火现场之后。
+     * 严格按剧本：火灾现场互相确认 → 老师担心晋升 → 求「我」在董事长面前说好话
+     * → 老师转身离开 → 我追问。
+     */
+    Dialogue_Level2: {
+      speaker: "老师",
+      portrait: CHAR.teacher,
+      lines: [
+        { ...TEACHER, text: "大家快走！小心火势！" },
+        { ...ME, text: "这是怎么回事？怎么到处都是火？整个舞台都乱成一团了！" },
+        { ...TEACHER, text: "不知道怎么回事，舞台上的电线突然脱落，引发了火灾。" },
+        { ...ME, text: "演出开始前，没有人检查过舞台设备吗？" },
+        { ...TEACHER, text: "可能是电线太老旧了……还好有你，大家才能顺利疏散。" },
+        { ...ME, text: "大家平安就好。" },
+        { ...TEACHER, text: "这下可完了……我是这次演出的负责人，出了这么大的事故，恐怕晋升的机会也泡汤了。" },
+        { ...ME, text: "不会的！老师你一直守在最后，确保学生们都安全撤离，这份责任心大家都看在眼里。" },
+        { ...TEACHER, text: "那……你会帮我在董事长面前说几句好话吧？" },
+        { ...ME, text: "我……？天使还有这么大的权力吗？" },
+        { ...NARR, text: "老师没有回答，转身匆匆离开。" },
+        { ...ME, text: "等等！你要去哪里？" }
+      ]
+    },
+    /**
+     * 第三关：黑屏之后、看见门后的人影之前。
+     * 剧本：【画面黑屏】→ 我追丢 → 门后传来说话声 → 提示用光照亮门后的人影。
+     */
+    Dialogue_Level3Open: {
+      speaker: "我",
+      portrait: "",
+      lines: [
+        { ...ME, text: "奇怪……人呢？到底跑到哪里去了？" },
+        { ...NARR, text: "门后似乎传来了一阵说话声。" }
+      ]
+    },
+    /**
+     * 第三关：透过观察窗看见门后的人影之后。
+     * 严格按剧本：董事长打完电话 → 发现「我」→ 自责安琪的事故 → 求原谅
+     * → 「我」回答（选择节点）→ 黑屏切结尾。
+     */
+    Dialogue_Level3: {
+      speaker: "董事长",
+      portrait: CHAR.chairman,
+      lines: [
+        { ...CHAIRMAN, text: "把这次事故的原因查清楚！没查清楚之前，不要再给我打电话了！" },
+        { ...ME, text: "发生什么事了？" },
+        { ...CHAIRMAN, text: "你，你怎么会在这里？" },
+        { ...ME, text: "因为我是来帮助你的天使。" },
+        { ...CHAIRMAN, text: "是吗……天使？那太好了……" },
+        { ...CHAIRMAN, text: "都怪我……当初非要安排安琪站上首席的位置。偏偏那盏灯，就从她所在的位置上方掉了下来……" },
+        { ...ME, text: "董事长，这只是一场意外，您不必太过自责。" },
+        { ...CHAIRMAN, text: "可是……你愿意原谅我吗？" },
+        {
+          ...ME,
+          text: "",
+          choices: ["是的，你没有错。"]
+        }
+      ]
+    },
+    /** 结尾：光环放到主角头顶之后（天台场景；剧本待提供） */
+    Dialogue_Final: {
+      speaker: "黛西",
+      portrait: CHAR.daisy,
+      lines: []
+    }
+  };
+
+  // js/systems/DialogueSystem.js
+  function portraitSrc(path) {
+    if (!path) return "";
+    if (/^(data:|blob:|https?:)/.test(path)) return path;
+    const resolved = ASSET(path);
+    return resolved || path;
+  }
+  var CHAR_MS = 34;
+  var PUNCT_PAUSE = { "，": 120, "、": 90, "。": 180, "？": 180, "！": 180, "…": 140, "—": 110 };
+  var DialogueSystem = class {
+    constructor(root) {
+      this.el = root.querySelector("#dialogue");
+      this.panelEl = this.el.querySelector(".dlg-panel");
+      this.nameEl = this.el.querySelector(".dlg-name");
+      this.textEl = this.el.querySelector(".dlg-text");
+      this.hintEl = this.el.querySelector(".dlg-hint");
+      this.choicesEl = this.el.querySelector(".dlg-choices");
+      this.portraitWrap = this.el.querySelector(".dlg-portrait");
+      this.portraitEl = root.querySelector("#dlg-portrait-img");
+      this.lines = [];
+      this.index = 0;
+      this.active = false;
+      this.eventName = "";
+      this.onDone = null;
+      this.typing = false;
+      this._full = "";
+      this._cursor = 0;
+      this._timer = null;
+      this._awaitingChoice = false;
+      this.el.addEventListener("click", (e) => {
+        if (e.target.closest(".dlg-choice")) return;
+        e.stopPropagation();
+        this.advance();
+      });
+    }
+    /**
+     * 播放一段对话。
+     * @param {string} eventName 事件名，同时作为查表 key（Dialogue_Level1 ...）
+     * @param {Array|string[]} lines 覆盖台词；为空则用数据文件里的内容
+     * @param {Function} onDone 结束回调
+     */
+    play(eventName, lines = [], onDone = null) {
+      const conf = DIALOGUES[eventName] || {};
+      const raw = lines && lines.length ? lines : conf.lines || [];
+      this.eventName = eventName;
+      this.lines = raw.length ? raw.map((l) => this._normalize(l, conf)) : [{
+        speaker: conf.speaker || "旁白",
+        portrait: conf.portrait || "",
+        text: `［台词待填写 · ${eventName}］`
+      }];
+      this.index = 0;
+      this.onDone = onDone;
+      this.active = true;
+      this.el.classList.add("show");
+      bus.emit("dialogue:start", { eventName });
+      this._render(true);
+    }
+    _normalize(line, conf) {
+      if (typeof line === "string") {
+        return { speaker: conf.speaker || "", portrait: conf.portrait || "", text: line };
+      }
+      const out = {
+        speaker: line.speaker ?? conf.speaker ?? "",
+        portrait: line.portrait ?? conf.portrait ?? "",
+        text: line.text ?? ""
+      };
+      if (Array.isArray(line.choices) && line.choices.length) {
+        out.choices = line.choices.slice();
+      }
+      return out;
+    }
+    _render(animate = false) {
+      const line = this.lines[this.index] || { speaker: "", portrait: "", text: "" };
+      this.nameEl.textContent = line.speaker || "";
+      if (line.portrait) {
+        const src = portraitSrc(line.portrait);
+        if (this.portraitEl.getAttribute("src") !== src) {
+          this.portraitEl.src = src;
+        }
+        this.portraitWrap.classList.remove("empty");
+      } else {
+        this.portraitEl.removeAttribute("src");
+        this.portraitWrap.classList.add("empty");
+      }
+      this._stopTimer();
+      this._clearChoices();
+      this._full = line.text || "";
+      this._cursor = 0;
+      this.textEl.textContent = "";
+      if (animate) {
+        this.typing = true;
+        this.textEl.classList.add("typing");
+        this.hintEl.classList.remove("show");
+        this._typeNext();
+      } else {
+        this._finishTyping();
+      }
+      bus.emit("dialogue:line", { eventName: this.eventName, index: this.index, speaker: line.speaker });
+    }
+    _typeNext() {
+      if (!this.typing) return;
+      if (this._cursor >= this._full.length) {
+        this._finishTyping();
+        return;
+      }
+      const ch = this._full[this._cursor];
+      this._cursor += 1;
+      this.textEl.textContent = this._full.slice(0, this._cursor);
+      const wait = CHAR_MS + (PUNCT_PAUSE[ch] || 0);
+      this._timer = setTimeout(() => this._typeNext(), wait);
+    }
+    _finishTyping() {
+      this._stopTimer();
+      this.typing = false;
+      this.textEl.classList.remove("typing");
+      this.textEl.textContent = this._full;
+      const line = this.lines[this.index] || {};
+      if (Array.isArray(line.choices) && line.choices.length) {
+        this.hintEl.classList.remove("show");
+        this._showChoices(line.choices);
+      } else {
+        this.hintEl.textContent = this.index < this.lines.length - 1 ? "点击继续 ▸" : "点击结束 ▸";
+        this.hintEl.classList.add("show");
+      }
+    }
+    _showChoices(choices) {
+      if (!this.choicesEl) return;
+      this._awaitingChoice = true;
+      this.choicesEl.innerHTML = "";
+      choices.forEach((label, i) => {
+        const btn = document.createElement("button");
+        btn.className = "dlg-choice";
+        btn.type = "button";
+        btn.textContent = `${i + 1}. ${label}`;
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this._pickChoice(i, label);
+        });
+        this.choicesEl.appendChild(btn);
+      });
+      this.choicesEl.classList.add("show");
+    }
+    _clearChoices() {
+      this._awaitingChoice = false;
+      if (this.choicesEl) {
+        this.choicesEl.classList.remove("show");
+        this.choicesEl.innerHTML = "";
+      }
+    }
+    _pickChoice(index, label) {
+      if (!this._awaitingChoice) return;
+      this._clearChoices();
+      bus.emit("dialogue:choice", {
+        eventName: this.eventName,
+        index,
+        label,
+        lineIndex: this.index
+      });
+      this.next();
+    }
+    _stopTimer() {
+      if (this._timer) {
+        clearTimeout(this._timer);
+        this._timer = null;
+      }
+    }
+    /** 点击对话框：先补全，再翻页（选择节点时不翻页，必须选一项） */
+    advance() {
+      if (!this.active) return;
+      if (this._awaitingChoice) return;
+      if (this.typing) {
+        this._finishTyping();
+        return;
+      }
+      this.next();
+    }
+    next() {
+      if (!this.active) return;
+      this.index += 1;
+      if (this.index >= this.lines.length) {
+        this.close();
+      } else {
+        this._render(true);
+      }
+    }
+    close() {
+      if (!this.active) return;
+      this.active = false;
+      this._stopTimer();
+      this.typing = false;
+      this._clearChoices();
+      this.el.classList.remove("show");
+      const cb = this.onDone;
+      const eventName = this.eventName;
+      this.onDone = null;
+      bus.emit("dialogue:done", { eventName });
+      if (cb) cb();
+    }
+  };
+
+  // js/systems/AudioSystem.js
+  var AudioSystem = class {
+    /**
+     * @param {object}  opts
+     * @param {string}  opts.src     相对 audio/ 的文件名
+     * @param {number}  opts.volume  正常音量 0~1
+     * @param {boolean} opts.loop    是否循环
+     */
+    constructor({ src = "audio/ascension_permit.mp3", volume = 0.5, loop = true } = {}) {
+      this.src = src;
+      this.volume = volume;
+      this.loop = loop;
+      this.muted = false;
+      this.running = false;
+      this._audio = null;
+      this._fadeTimer = null;
+      this._unlockBound = false;
+      this._onKey = this._onKey.bind(this);
+    }
+    // ---------------------------------------------------------------- 生命周期
+    init() {
+      if (this._audio) return this._audio;
+      const el = document.createElement("audio");
+      el.src = AUDIO(this.src);
+      el.loop = this.loop;
+      el.preload = "auto";
+      el.volume = this.volume;
+      el.muted = this.muted;
+      el.setAttribute("playsinline", "");
+      el.setAttribute("aria-hidden", "true");
+      el.style.display = "none";
+      document.body.appendChild(el);
+      this._audio = el;
+      this.running = true;
+      this._tryPlay();
+      this._bindFirstGesture();
+      window.addEventListener("keydown", this._onKey, { passive: false });
+      bus.on("scene:changed", ({ id }) => this._onSceneChanged(id));
+      return el;
+    }
+    /** 当前音频元素（验证/调试用） */
+    get element() {
+      return this._audio;
+    }
+    get playing() {
+      return !!this._audio && !this._audio.paused && !this._audio.ended;
+    }
+    // ------------------------------------------------------------------ 播放
+    /** 尝试播放；被自动播放策略拦下就等第一次用户操作 */
+    _tryPlay() {
+      if (!this._audio || !this.running || this.muted) return;
+      const p = this._audio.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => this._bindFirstGesture());
+      }
+    }
+    /** 首次用户操作时补播（只挂一次，播成功就摘掉） */
+    _bindFirstGesture() {
+      if (this._unlockBound || !this._audio) return;
+      this._unlockBound = true;
+      const events = ["pointerdown", "mousedown", "touchstart", "keydown", "click"];
+      const unlock = () => {
+        if (!this._audio || !this.running) return;
+        const p = this._audio.play();
+        const done = () => {
+          events.forEach((e) => window.removeEventListener(e, unlock, true));
+          this._unlockBound = false;
+        };
+        if (p && typeof p.then === "function") p.then(done).catch(() => {
+        });
+        else done();
+      };
+      events.forEach((e) => window.addEventListener(e, unlock, true));
+    }
+    /** 淡出后停止（进入第四关前调用） */
+    stop(fadeMs = 1400) {
+      this.running = false;
+      if (!this._audio) return;
+      this._clearFade();
+      const el = this._audio;
+      if (el.paused) {
+        el.volume = 0;
+        return;
+      }
+      const t0 = performance.now();
+      const from = el.volume;
+      const step = () => {
+        const k = Math.min(1, (performance.now() - t0) / fadeMs);
+        el.volume = Math.max(0, from * (1 - k));
+        if (k >= 1) {
+          el.pause();
+          this._fadeTimer = null;
+        } else {
+          this._fadeTimer = requestAnimationFrame(step);
+        }
+      };
+      this._fadeTimer = requestAnimationFrame(step);
+    }
+    /** 重新开始播放（重开游戏时用） */
+    resume(fadeMs = 800) {
+      if (!this._audio) return;
+      this.running = true;
+      this._clearFade();
+      const el = this._audio;
+      if (el.currentTime > 0 && el.paused && el.ended) el.currentTime = 0;
+      el.volume = 0;
+      this._tryPlay();
+      const t0 = performance.now();
+      const step = () => {
+        const k = Math.min(1, (performance.now() - t0) / fadeMs);
+        el.volume = this.volume * k * (this.muted ? 0 : 1);
+        if (k < 1) this._fadeTimer = requestAnimationFrame(step);
+        else this._fadeTimer = null;
+      };
+      this._fadeTimer = requestAnimationFrame(step);
+    }
+    // ------------------------------------------------------------------ 静音
+    /** M 键：静音 ⇄ 恢复（不写任何提示文案） */
+    toggleMute() {
+      this.muted = !this.muted;
+      if (this._audio) {
+        this._audio.muted = this.muted;
+        if (!this.muted && this.running && this._audio.paused) this._tryPlay();
+      }
+      bus.emit("audio:mute", { muted: this.muted });
+      return this.muted;
+    }
+    _onKey(e) {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = e.target && e.target.tagName || "";
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      const key = typeof e.key === "string" ? e.key.toLowerCase() : "";
+      if (key !== "m") return;
+      this.toggleMute();
+    }
+    // ------------------------------------------------------------------ 场景
+    _onSceneChanged(id) {
+      if (id === "level4") {
+        this.stop(1400);
+      } else if (id === "level1" && !this.running) {
+        this.resume(800);
+      }
+    }
+    _clearFade() {
+      if (this._fadeTimer) {
+        cancelAnimationFrame(this._fadeTimer);
+        this._fadeTimer = null;
+      }
+    }
+  };
+
+  // js/core/Scene.js
+  var LAYER_ORDER = ["background", "character", "object", "interaction", "light", "effect"];
+  var Scene = class {
+    constructor(game2, { id, name = "" } = {}) {
+      this.game = game2;
+      this.id = id;
+      this.name = name;
+      this.objects = /* @__PURE__ */ new Map();
+      this.systems = [];
+      this.enterHooks = [];
+      this.exitHooks = [];
+    }
+    addObject(obj) {
+      obj.scene = this;
+      this.objects.set(obj.id, obj);
+      return obj;
+    }
+    getObject(id) {
+      return this.objects.get(id);
+    }
+    addSystem(system) {
+      this.systems.push(system);
+      return system;
+    }
+    onEnter(fn) {
+      this.enterHooks.push(fn);
+    }
+    onExit(fn) {
+      this.exitHooks.push(fn);
+    }
+    enter() {
+      this.enterHooks.forEach((fn) => fn());
+    }
+    exit() {
+      this.exitHooks.forEach((fn) => fn());
+      this.systems.forEach((s) => s.destroy && s.destroy());
+    }
+    update(dt) {
+      this.systems.forEach((s) => s.update && s.update(dt));
+      this.objects.forEach((o) => o.update && o.update(dt));
+    }
+    /** 按图层顺序绘制所有可见物件（系统可自行在前后插入绘制） */
+    drawObjects(ctx) {
+      for (const layer of LAYER_ORDER) {
+        for (const obj of this.objects.values()) {
+          if (obj.layer === layer && obj.visible && obj.draw) obj.draw(ctx);
+        }
+      }
+    }
+    // 子类可覆写以插入自定义绘制（如光照遮罩）
+    draw(_ctx) {
+    }
+  };
+
+  // js/core/AssetSprite.js
+  var AssetSprite = class {
+    constructor(path, fallbackW, fallbackH) {
+      this.path = path;
+      this.fallbackW = fallbackW;
+      this.fallbackH = fallbackH;
+      this.loaded = false;
+      this.img = null;
+      const url = ASSET(path);
+      if (url) {
+        const img = new Image();
+        img.onload = () => {
+          this.img = img;
+          this.loaded = true;
+        };
+        img.onerror = () => {
+          this.loaded = false;
+        };
+        img.src = url;
+      }
+    }
+    /** 以物件中心 (x,y) 为锚点绘制贴图；未加载时返回 false 让调用方画灰盒 */
+    draw(ctx, x, y, rotation = 0) {
+      if (!this.loaded) return false;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rotation);
+      const w = this.fallbackW;
+      const h = this.fallbackH;
+      ctx.drawImage(this.img, -w / 2, -h / 2, w, h);
+      ctx.restore();
+      return true;
+    }
+  };
+
+  // js/core/ObjectBase.js
+  var _uid = 0;
+  var ObjectBase = class {
+    constructor({
+      id,
+      name = "",
+      x = 0,
+      y = 0,
+      w = 40,
+      h = 40,
+      rotation = 0,
+      layer = "object",
+      draggable = false,
+      visible = true
+    } = {}) {
+      this.id = id || `obj_${++_uid}`;
+      this.name = name;
+      this.x = x;
+      this.y = y;
+      this.w = w;
+      this.h = h;
+      this.rotation = rotation;
+      this.layer = layer;
+      this.draggable = draggable;
+      this.visible = visible;
+      this.hovered = false;
+      this.dragging = false;
+      this.scene = null;
+      this.state = {};
+      bus.emit("object:created", this);
+    }
+    /** 轴对齐包围盒（左上角坐标 + 宽高） */
+    get bounds() {
+      return {
+        left: this.x - this.w / 2,
+        top: this.y - this.h / 2,
+        right: this.x + this.w / 2,
+        bottom: this.y + this.h / 2
+      };
+    }
+    hitTest(px, py) {
+      const b = this.bounds;
+      return px >= b.left && px <= b.right && py >= b.top && py <= b.bottom;
+    }
+    setState(patch) {
+      Object.assign(this.state, patch);
+      bus.emit("object:state", { id: this.id, state: this.state });
+    }
+    /** 设置位置（拖动/吸附时调用） */
+    setPosition(x, y) {
+      this.x = x;
+      this.y = y;
+    }
+    // ---- 生命周期钩子：子类按需覆写 ----
+    update(_dt) {
+    }
+    draw(_ctx) {
+    }
+    onHover(_hovered) {
+    }
+    onDragStart() {
+    }
+    onDragMove(_dx, _dy) {
+    }
+    onDragEnd() {
+    }
+    onClick() {
+    }
+  };
+
+  // js/objects/Glasses.js
+  var LENS_UV = { x: 0.514, y: 0.646 };
+  var Glasses = class extends ObjectBase {
+    constructor({ anchor = null, snapRadius = 92, ...opts } = {}) {
+      super({
+        id: "glasses",
+        name: "特殊眼镜",
+        x: 222,
+        y: 438,
+        w: 150,
+        h: 100,
+        layer: "object",
+        draggable: true,
+        ...opts
+      });
+      this.anchor = anchor;
+      this.snapRadius = snapRadius;
+      this.state = { snapped: false };
+      this._glow = 0;
+      this._t = 0;
+      this.sprite = new AssetSprite("objects/glasses.webp", this.w, this.h);
+    }
+    /** 镜片群中心（光束的折射中心，而不是贴图中心） */
+    get lensPoint() {
+      return {
+        x: this.x + (LENS_UV.x - 0.5) * this.w,
+        y: this.y + (LENS_UV.y - 0.5) * this.h
+      };
+    }
+    onHover(hovered) {
+      this.hovered = hovered;
+    }
+    onDragMove(_dx, _dy) {
+    }
+    onDragEnd() {
+      if (this.state.snapped || !this.anchor) return;
+      const d = Math.hypot(this.x - this.anchor.x, this.y - this.anchor.y);
+      if (d > this.snapRadius) return;
+      this.x = this.anchor.x;
+      this.y = this.anchor.y;
+      this.rotation = 0;
+      this.draggable = false;
+      this.hovered = false;
+      this.setState({ snapped: true });
+      bus.emit("glasses:snapped", { glasses: this });
+    }
+    update(dt) {
+      this._t += dt;
+      const want = this.hovered && !this.state.snapped ? 1 : 0;
+      this._glow += (want - this._glow) * Math.min(1, dt * 8);
+    }
+    draw(ctx) {
+      const c = CONFIG.colors;
+      const { x, y } = this;
+      const snapped = this.state.snapped;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(this.rotation);
+      if (this.sprite.loaded) {
+        if (!snapped && !this.dragging) {
+          ctx.fillStyle = "rgba(40, 32, 60, 0.12)";
+          ctx.beginPath();
+          ctx.ellipse(0, 42, 48, 7, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (snapped) {
+          const breathe = 0.5 + 0.5 * Math.sin(this._t * 2.2);
+          const lx = (LENS_UV.x - 0.5) * this.w;
+          const ly = (LENS_UV.y - 0.5) * this.h;
+          const g = ctx.createRadialGradient(lx, ly, 0, lx, ly, 96);
+          g.addColorStop(0, `rgba(255, 236, 180, ${0.16 + 0.06 * breathe})`);
+          g.addColorStop(1, "rgba(255, 220, 150, 0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(lx, ly, 96, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.drawImage(this.sprite.img, -this.w / 2, -this.h / 2, this.w, this.h);
+        ctx.restore();
+        return;
+      }
+      const lensW = 34;
+      const lensH = 26;
+      const gap = 8;
+      const lensFill = snapped ? "rgba(255,238,180,0.30)" : "rgba(200,210,225,0.18)";
+      const lensStroke = snapped ? c.warm : c.grayLight;
+      if (!snapped && !this.dragging) {
+        ctx.fillStyle = "rgba(0,0,0,0.25)";
+        ctx.beginPath();
+        ctx.ellipse(0, 18, 46, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = c.grayDark;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(-lensW - gap / 2, -2);
+      ctx.lineTo(-lensW - gap / 2 - 16, -8);
+      ctx.moveTo(lensW + gap / 2, -2);
+      ctx.lineTo(lensW + gap / 2 + 16, -8);
+      ctx.stroke();
+      [-(lensW + gap) / 2, (lensW + gap) / 2].forEach((lx) => {
+        ctx.fillStyle = lensFill;
+        ctx.strokeStyle = lensStroke;
+        ctx.lineWidth = snapped ? 2.5 : 2;
+        if (snapped) {
+          ctx.shadowColor = c.warm;
+          ctx.shadowBlur = 10 + 4 * Math.sin(this._t * 3);
+        }
+        ctx.beginPath();
+        ctx.roundRect(lx - lensW / 2, -lensH / 2, lensW, lensH, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = "rgba(255,255,255,0.35)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(lx - lensW / 2 + 5, lensH / 2 - 6);
+        ctx.lineTo(lx + lensW / 2 - 8, -lensH / 2 + 5);
+        ctx.stroke();
+      });
+      ctx.strokeStyle = lensStroke;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-gap / 2, -2);
+      ctx.lineTo(gap / 2, -2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  };
+
+  // js/objects/BirthdayCake.js
+  var WICK_UV = { x: 0.503, y: 0.073 };
+  var BirthdayCake = class extends ObjectBase {
+    constructor(opts = {}) {
+      super({
+        id: "birthday_cake",
+        name: "生日蛋糕",
+        x: 432,
+        y: 560,
+        w: 240,
+        h: 219,
+        layer: "object",
+        ...opts
+      });
+      this.state = { phase: "unlit" };
+      this._t = 0;
+      this.sprite = new AssetSprite("objects/cake.webp", this.w, this.h);
+    }
+    /** 蜡烛灯芯顶端坐标（聚焦点目标） */
+    get wick() {
+      const top = this.y - this.h / 2;
+      return {
+        x: this.x + (WICK_UV.x - 0.5) * this.w,
+        y: top + WICK_UV.y * this.h
+      };
+    }
+    ignite() {
+      if (this.state.phase === "lit") return;
+      this.setState({ phase: "lit" });
+    }
+    /** 剧本：许愿后蜡烛熄灭，四周陷入黑暗 */
+    extinguish() {
+      if (this.state.phase === "unlit") return;
+      this.setState({ phase: "unlit" });
+    }
+    update(dt) {
+      this._t += dt;
+    }
+    draw(ctx) {
+      const c = CONFIG.colors;
+      const { x, y, w, h } = this;
+      const top = y - h / 2;
+      const wick = this.wick;
+      ctx.save();
+      ctx.fillStyle = "rgba(28, 22, 34, 0.22)";
+      ctx.beginPath();
+      ctx.ellipse(x, y + h / 2 - 2, w * 0.44, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (this.sprite.loaded) {
+        ctx.drawImage(this.sprite.img, x - w / 2, top, w, h);
+      } else {
+        ctx.fillStyle = "#e8e2d4";
+        ctx.strokeStyle = c.outline;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(x - w / 2, y - h * 0.18, w, h * 0.2, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#f6efdf";
+        ctx.beginPath();
+        ctx.roundRect(x - w * 0.42, y - h * 0.55, w * 0.84, h * 0.42, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#f0d9d2";
+        ctx.fillRect(x - 5, top + h * 0.07, 10, h * 0.3);
+      }
+      if (this.state.phase === "lit") {
+        const flick = 1 + 0.14 * Math.sin(this._t * 9) + 0.07 * Math.sin(this._t * 15.3);
+        const fh = 30 * flick;
+        const fw = 11 * flick;
+        const glow = ctx.createRadialGradient(wick.x, wick.y - 10, 0, wick.x, wick.y - 10, 130);
+        glow.addColorStop(0, "rgba(255,196,102,0.5)");
+        glow.addColorStop(0.45, "rgba(255,170,80,0.16)");
+        glow.addColorStop(1, "rgba(255,150,60,0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(wick.x, wick.y - 10, 130, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = c.flame;
+        ctx.beginPath();
+        ctx.moveTo(wick.x - fw / 2, wick.y);
+        ctx.quadraticCurveTo(wick.x - fw, wick.y - fh * 0.55, wick.x, wick.y - fh);
+        ctx.quadraticCurveTo(wick.x + fw, wick.y - fh * 0.55, wick.x + fw / 2, wick.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = c.warmCore;
+        ctx.beginPath();
+        ctx.moveTo(wick.x - fw / 3.2, wick.y);
+        ctx.quadraticCurveTo(wick.x - fw / 3.2, wick.y - fh * 0.5, wick.x, wick.y - fh * 0.72);
+        ctx.quadraticCurveTo(wick.x + fw / 3.2, wick.y - fh * 0.5, wick.x + fw / 3.2, wick.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+    }
+  };
+
+  // js/systems/Light.js
+  var Light = class {
+    constructor(game2, { mode = "normal", ambient = null } = {}) {
+      this.game = game2;
+      this.x = game2.input.x;
+      this.y = game2.input.y;
+      this.on = true;
+      this.mode = mode;
+      this.ambient = ambient;
+      this.radius = CONFIG.light.radius;
+      this.reveal = 0;
+      this.anchor = null;
+      this.maskCanvas = document.createElement("canvas");
+      this.maskCanvas.width = game2.W;
+      this.maskCanvas.height = game2.H;
+      this.mctx = this.maskCanvas.getContext("2d");
+      this._offs = [];
+      this._offs.push(bus.on("light:set", (s) => this.set(s)));
+    }
+    get darkness() {
+      if (this.mode === "dark") return 0.97;
+      return this.ambient ?? CONFIG.light.ambient;
+    }
+    set({ radius, mode, ambient } = {}) {
+      if (typeof radius === "number") this.radius = radius;
+      if (mode) this.mode = mode;
+      if (typeof ambient === "number") this.ambient = ambient;
+      bus.emit("light:state", { on: true, radius: this.radius, mode: this.mode });
+    }
+    /** 设置环境点亮进度（0 全黑 ~ 1 全亮），供剧情性"点亮房间"使用 */
+    setReveal(v) {
+      this.reveal = Math.max(0, Math.min(1, v));
+    }
+    /**
+     * 把光环交给某个点（结尾：落在主角头顶）。
+     * 传 null 释放，光环恢复跟随鼠标。
+     */
+    setAnchor(p) {
+      if (!p) {
+        this.anchor = null;
+        return;
+      }
+      this.anchor = { x: p.x, y: p.y };
+      this.x = p.x;
+      this.y = p.y;
+    }
+    /** 点是否处于有效照明范围（供探索区域判定使用） */
+    isLit(px, py, ratio = 0.82) {
+      return Math.hypot(px - this.x, py - this.y) <= this.radius * ratio;
+    }
+    update(dt) {
+      const k = Math.min(1, CONFIG.light.followEase * (dt * 60));
+      if (this.anchor) {
+        this.x += (this.anchor.x - this.x) * k;
+        this.y += (this.anchor.y - this.y) * k;
+        return;
+      }
+      this.x += (this.game.input.x - this.x) * k;
+      this.y += (this.game.input.y - this.y) * k;
+    }
+    /**
+     * 绘制黑暗遮罩：在场景物件绘制之后、光束/光环绘制之前调用。
+     * 用离屏画布生成带洞遮罩，再叠到主画布，避免擦掉已绘制的场景。
+     */
+    drawMask(ctx) {
+      const W = this.game.W;
+      const H = this.game.H;
+      const m = this.mctx;
+      const alpha = this.darkness * (1 - this.reveal);
+      if (alpha <= 4e-3) return;
+      m.setTransform(1, 0, 0, 1, 0, 0);
+      m.globalCompositeOperation = "source-over";
+      m.clearRect(0, 0, W, H);
+      m.fillStyle = `rgba(6, 8, 14, ${alpha})`;
+      m.fillRect(0, 0, W, H);
+      m.globalCompositeOperation = "destination-out";
+      const g = m.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.radius);
+      const soft = CONFIG.light.softness;
+      g.addColorStop(0, "rgba(0,0,0,1)");
+      g.addColorStop(Math.max(0.01, 1 - soft), "rgba(0,0,0,0.92)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      m.fillStyle = g;
+      m.beginPath();
+      m.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+      m.fill();
+      m.globalCompositeOperation = "source-over";
+      ctx.drawImage(this.maskCanvas, 0, 0);
+    }
+    /** 绘制中心光晕 + 外围天使光环（illustrative 装饰，位于最上层） */
+    drawHalo(ctx) {
+      ctx.save();
+      const g = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.radius * 0.55);
+      g.addColorStop(0, "rgba(255, 244, 208, 0.22)");
+      g.addColorStop(1, "rgba(255, 236, 180, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = CONFIG.colors.warm;
+      ctx.lineWidth = CONFIG.light.haloThickness;
+      ctx.shadowColor = CONFIG.colors.warm;
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.y - 18, CONFIG.light.haloRadius, 9, -0.12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = CONFIG.colors.warmCore;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    destroy() {
+      this._offs.forEach((f) => f());
+    }
+  };
+
+  // js/systems/DragSystem.js
+  var DragSystem = class {
+    constructor(game2) {
+      this.game = game2;
+      this.targets = [];
+      this.active = null;
+      this.offsetX = 0;
+      this.offsetY = 0;
+      this._offs = [
+        bus.on("input:down", (p) => this._down(p)),
+        bus.on("input:move", (p) => this._move(p)),
+        bus.on("input:up", (p) => this._up(p))
+      ];
+    }
+    setTargets(objs) {
+      this.targets = objs;
+    }
+    _canInteract() {
+      return this.game.state === "PLAYING";
+    }
+    _down(p) {
+      if (!this._canInteract()) return;
+      for (let i = this.targets.length - 1; i >= 0; i--) {
+        const o = this.targets[i];
+        if (o.draggable && o.visible && o.hitTest(p.x, p.y)) {
+          this.active = o;
+          o.dragging = true;
+          this.offsetX = p.x - o.x;
+          this.offsetY = p.y - o.y;
+          o.onDragStart && o.onDragStart();
+          bus.emit("drag:start", o);
+          break;
+        }
+      }
+    }
+    _move(p) {
+      for (const o of this.targets) {
+        if (!o.draggable) continue;
+        const h = o.visible && o.hitTest(p.x, p.y);
+        if (h !== o.hovered) {
+          o.hovered = h;
+          o.onHover && o.onHover(h);
+        }
+      }
+      if (this.active) {
+        this.active.setPosition(p.x - this.offsetX, p.y - this.offsetY);
+        this.active.onDragMove && o_onDragMove(this.active, p);
+        bus.emit("drag:move", this.active);
+      }
+    }
+    _up(_p) {
+      if (!this.active) return;
+      const o = this.active;
+      o.dragging = false;
+      this.active = null;
+      o.onDragEnd && o.onDragEnd();
+      bus.emit("drag:end", o);
+    }
+    destroy() {
+      this._offs.forEach((f) => f());
+    }
+  };
+  function o_onDragMove(obj, p) {
+    obj.onDragMove(p.dx, p.dy);
+  }
+
+  // js/systems/FocusSystem.js
+  var FocusSystem = class {
+    constructor(game2, { glasses, candle, light, focalY = null, xGain = null }) {
+      this.game = game2;
+      this.glasses = glasses;
+      this.candle = candle;
+      this.light = light;
+      this.cfg = {
+        ...CONFIG.focus,
+        focalY: typeof focalY === "number" ? focalY : null
+      };
+      if (typeof xGain === "number") this.cfg.xGain = xGain;
+      this.enabled = false;
+      this.ignited = false;
+      this.charge = 0;
+      this.valid = false;
+      this.passing = false;
+      this.focus = { x: 0, y: 0 };
+    }
+    enable() {
+      this.enabled = true;
+      if (this.cfg.focalY === null) {
+        this.cfg.focalY = Math.round(this.candle.wick.y - this.lensCenter.y);
+      }
+    }
+    get lensCenter() {
+      if (this.glasses.lensPoint) return this.glasses.lensPoint;
+      return { x: this.glasses.x, y: this.glasses.y };
+    }
+    compute() {
+      if (!this.enabled || !this.light.on) {
+        this.passing = false;
+        this.valid = false;
+        return;
+      }
+      const L = this.lensCenter;
+      const S = { x: this.light.x, y: this.light.y };
+      const F = this.cfg;
+      const above = L.y - S.y;
+      const dx = S.x - L.x;
+      this.passing = above >= 4;
+      if (above < F.sourceMinAbove || Math.abs(dx) > F.sourceMaxOffsetX) {
+        this.valid = false;
+        this.focus.x = L.x + dx * F.xGain;
+        this.focus.y = L.y + F.focalY;
+        return;
+      }
+      this.focus.x = L.x + dx * F.xGain;
+      this.focus.y = L.y + F.focalY;
+      this.valid = true;
+    }
+    update(dt) {
+      if (this.ignited) return;
+      this.compute();
+      if (!this.valid) {
+        this.charge = Math.max(0, this.charge - dt * 0.9);
+        return;
+      }
+      const wick = this.candle.wick;
+      const d = Math.hypot(this.focus.x - wick.x, this.focus.y - wick.y);
+      if (d <= this.cfg.hitTolerance) {
+        this.charge += dt;
+        bus.emit("focus:charge", Math.min(1, this.charge / this.cfg.igniteTime));
+        if (this.charge >= this.cfg.igniteTime) {
+          this.ignited = true;
+          bus.emit("focus:ignite", {});
+        }
+      } else {
+        this.charge = Math.max(0, this.charge - dt * 0.9);
+      }
+    }
+    /**
+     * 绘制折射光效（在光照遮罩之后调用）。
+     *
+     * 关键：观众要看到的是"一束发光的东西"，而不是"两条线"。
+     * 所以整条光路都用填充绘制，而且每一段由多层不同宽度的三角叠加而成 ——
+     * 越靠中心叠得越多就越亮，靠边缘只剩最外层，于是横向自然过渡，
+     * 不会出现能看出直边界的锥形色块。
+     */
+    draw(ctx) {
+      if (!this.enabled || !this.light.on || this.ignited) return;
+      this.compute();
+      if (!this.passing) return;
+      const L = this.lensCenter;
+      const S = { x: this.light.x, y: this.light.y };
+      const F = this.focus;
+      const hw = Math.max(26, this.glasses.w * 0.3);
+      const heat = 0.8 + 0.2 * Math.min(1, this.charge / Math.max(1e-3, this.cfg.igniteTime));
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      this._beam(ctx, S.x, S.y, 3, L.x, L.y, hw, "255, 238, 192", 0.115 * heat, true);
+      const gLens = ctx.createRadialGradient(L.x, L.y, 0, L.x, L.y, hw * 1.35);
+      gLens.addColorStop(0, `rgba(255, 246, 214, ${0.1 * heat})`);
+      gLens.addColorStop(1, "rgba(255, 226, 160, 0)");
+      ctx.fillStyle = gLens;
+      ctx.beginPath();
+      ctx.arc(L.x, L.y, hw * 1.35, 0, Math.PI * 2);
+      ctx.fill();
+      this._beam(ctx, L.x, L.y, hw, F.x, F.y, 2, "255, 236, 190", 0.135 * heat, false);
+      const pulse = 15 + 5 * Math.sin(this.charge * 5) + 9 * Math.min(1, this.charge);
+      const gF = ctx.createRadialGradient(F.x, F.y, 0, F.x, F.y, pulse);
+      gF.addColorStop(0, `rgba(255, 255, 240, ${this.valid ? 0.85 : 0.38})`);
+      gF.addColorStop(0.32, `rgba(255, 232, 168, ${this.valid ? 0.5 : 0.2})`);
+      gF.addColorStop(1, "rgba(255, 196, 96, 0)");
+      ctx.fillStyle = gF;
+      ctx.beginPath();
+      ctx.arc(F.x, F.y, pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    /**
+     * 柔边光柱：多层同心三角叠加。
+     * @param {number} hwA 起点半宽（0~几像素，作为"点光源"用）
+     * @param {number} hwB 终点半宽
+     * @param {boolean} fadeToSource 沿光源方向变亮（入射光从光源处最亮）
+     */
+    _beam(ctx, ax, ay, hwA, bx, by, hwB, rgb, alpha, fadeToSource) {
+      const LAYERS = 14;
+      const g = ctx.createLinearGradient(ax, ay, bx, by);
+      if (fadeToSource) {
+        g.addColorStop(0, `rgba(${rgb}, 1)`);
+        g.addColorStop(0.65, `rgba(${rgb}, 0.72)`);
+        g.addColorStop(1, `rgba(${rgb}, 0.55)`);
+      } else {
+        g.addColorStop(0, `rgba(${rgb}, 0.7)`);
+        g.addColorStop(0.7, `rgba(${rgb}, 0.85)`);
+        g.addColorStop(1, `rgba(${rgb}, 1)`);
+      }
+      ctx.fillStyle = g;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      for (let i = LAYERS - 1; i >= 0; i--) {
+        const k = i / (LAYERS - 1);
+        const w = 1 - Math.pow(k, 1.5) * 0.9;
+        const a = alpha * (0.16 + 0.84 * k * k) / 3;
+        const wa = hwA * w;
+        const wb = hwB * w;
+        ctx.globalAlpha = Math.min(1, a);
+        ctx.beginPath();
+        ctx.moveTo(ax + nx * wa, ay + ny * wa);
+        ctx.lineTo(bx + nx * wb, by + ny * wb);
+        ctx.lineTo(bx - nx * wb, by - ny * wb);
+        ctx.lineTo(ax - nx * wa, ay - ny * wa);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+  };
+
+  // js/scenes/Level1.js
+  var LENS_HEIGHT = 210;
+  var Level1 = class extends Scene {
+    constructor(game2) {
+      super(game2, { id: "level1", name: "第一关 · 点燃蜡烛" });
+      this.phase = "place_lens";
+      this.chargeRatio = 0;
+      this.hintEl = document.getElementById("hint");
+      this.progressEl = document.getElementById("focus-progress");
+      this.bgSprite = new AssetSprite("scenes/level1_room.webp", game2.W, game2.H);
+      this.cake = this.addObject(new BirthdayCake());
+      const wick = this.cake.wick;
+      this.lensAnchor = { x: wick.x, y: wick.y - LENS_HEIGHT };
+      this.glasses = this.addObject(new Glasses({ anchor: this.lensAnchor, snapRadius: 96 }));
+      this.light = this.addSystem(new Light(game2, { mode: "normal" }));
+      this.drag = this.addSystem(new DragSystem(game2));
+      this.drag.setTargets([this.glasses]);
+      this.focus = this.addSystem(new FocusSystem(game2, {
+        glasses: this.glasses,
+        candle: this.cake,
+        light: this.light,
+        focalY: null,
+        // null = 吸附后按实际距离反算
+        xGain: 1
+        // 焦点随光源水平偏移 1:1 走，玩家看到的就是"对准了没有"
+      }));
+      this._offs = [
+        bus.on("glasses:snapped", () => this._onLensPlaced()),
+        bus.on("focus:charge", (r) => {
+          this.chargeRatio = r;
+        }),
+        bus.on("focus:ignite", () => this._onIgnite())
+      ];
+    }
+    enter() {
+      this.light.set({ mode: "normal", radius: CONFIG.light.radius });
+      this._setHint("调整眼镜的位置，利用光环折射出的光线点燃蜡烛。");
+      this._setProgress(0);
+    }
+    exit() {
+      this._offs.forEach((f) => f());
+      this._offs = [];
+    }
+    _setHint(text) {
+      if (this.hintEl) this.hintEl.textContent = text;
+    }
+    _setProgress(ratio) {
+      if (this.progressEl) {
+        this.progressEl.style.width = `${Math.round(ratio * 100)}%`;
+        this.progressEl.parentElement.style.opacity = ratio > 0.02 ? "1" : "0";
+      }
+    }
+    // ---- 机关一：眼镜吸附到透镜槽位 ----
+    _onLensPlaced() {
+      if (this.phase !== "place_lens") return;
+      this.phase = "focus_candle";
+      this.focus.enable();
+    }
+    // ---- 机关二：聚焦蓄能完成，蜡烛点燃 ----
+    _onIgnite() {
+      if (this.phase !== "focus_candle") return;
+      this.phase = "dialogue";
+      this.cake.ignite();
+      this._setProgress(0);
+      this._setHint("");
+      this.game.state = "DIALOGUE";
+      bus.emit("level1:ignited", {});
+      this.game.dialogue.play("Dialogue_Level1", [], () => this._afterDialogue());
+    }
+    async _afterDialogue() {
+      this.phase = "transition";
+      this.game.state = "TRANSITION";
+      this.cake.extinguish();
+      await this.game.transition.blackout("", CONFIG.transition.fade);
+      await this._wait(CONFIG.transition.hold);
+      bus.emit("level1:complete", {});
+      this.game.switchScene("level2");
+      await this.game.transition.fadeIn(CONFIG.transition.fade);
+    }
+    _wait(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+    update(dt) {
+      super.update(dt);
+      if (this.phase === "focus_candle") {
+        this._setProgress(this.chargeRatio);
+      }
+    }
+    // ---- 绘制 ----
+    _drawBackground(ctx) {
+      const c = CONFIG.colors;
+      const W = this.game.W;
+      const H = this.game.H;
+      if (this.bgSprite.draw(ctx, W / 2, H / 2, 0)) return;
+      const wall = ctx.createLinearGradient(0, 0, 0, H);
+      wall.addColorStop(0, c.bgTop);
+      wall.addColorStop(1, c.bgBottom);
+      ctx.fillStyle = wall;
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = c.ground;
+      ctx.fillRect(0, H - 120, W, 120);
+      ctx.strokeStyle = "rgba(255,255,255,0.06)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, H - 120);
+      ctx.lineTo(W, H - 120);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(120,140,170,0.10)";
+      ctx.strokeStyle = "rgba(180,200,230,0.20)";
+      ctx.lineWidth = 3;
+      ctx.fillRect(120, 120, 220, 200);
+      ctx.strokeRect(120, 120, 220, 200);
+      ctx.beginPath();
+      ctx.moveTo(230, 120);
+      ctx.lineTo(230, 320);
+      ctx.moveTo(120, 220);
+      ctx.lineTo(340, 220);
+      ctx.stroke();
+      ctx.fillStyle = "#3a4050";
+      ctx.fillRect(180, 524, 240, 20);
+      ctx.fillRect(196, 544, 16, 88);
+      ctx.fillRect(388, 544, 16, 88);
+    }
+    /** 透镜槽位提示：一圈虚线（吸附后消失，交给眼镜自己的暖光） */
+    _drawSlotHint(ctx) {
+      if (this.glasses.state.snapped) return;
+      const a = this.lensAnchor;
+      const t = this.game.time;
+      const breathe = 0.5 + 0.5 * Math.sin(t * 2.2);
+      ctx.save();
+      const g = ctx.createRadialGradient(a.x, a.y + 8, 0, a.x, a.y + 8, 110);
+      g.addColorStop(0, `rgba(255, 226, 160, ${0.14 + 0.07 * breathe})`);
+      g.addColorStop(1, "rgba(255, 210, 130, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y + 8, 110, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.setLineDash([7, 9]);
+      ctx.lineDashOffset = -t * 18;
+      ctx.beginPath();
+      ctx.ellipse(a.x, a.y + 8, 74, 34, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(46, 36, 30, 0.16)";
+      ctx.lineWidth = 4.5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(a.x, a.y + 8, 74, 34, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 236, 190, ${0.28 + 0.12 * breathe})`;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = "rgba(255, 216, 150, 0.3)";
+      ctx.shadowBlur = 8;
+      ctx.stroke();
+      ctx.restore();
+    }
+    draw(ctx) {
+      this._drawBackground(ctx);
+      this._drawSlotHint(ctx);
+      for (const layer of ["character", "object", "interaction"]) {
+        for (const obj of this.objects.values()) {
+          if (obj.layer === layer && obj.visible && obj.draw) obj.draw(ctx);
+        }
+      }
+      this.light.drawMask(ctx);
+      this.focus.draw(ctx);
+      this.light.drawHalo(ctx);
+    }
+  };
+
+  // js/objects/RoomInterior.js
+  var RoomInterior = class extends ObjectBase {
+    constructor(opts = {}) {
+      super({
+        id: "room_interior",
+        name: "火灾后的室内",
+        x: CONFIG.view.width / 2,
+        y: CONFIG.view.height / 2,
+        w: CONFIG.view.width,
+        h: CONFIG.view.height,
+        layer: "background",
+        ...opts
+      });
+      this.sprite = new AssetSprite("scenes/level2_burnt.webp", this.w, this.h);
+      this._t = 0;
+      this.exposure = 0;
+    }
+    update(dt) {
+      this._t += dt;
+    }
+    /** 环境被点亮后给整块背景加暖色提亮 */
+    _drawLift(ctx) {
+      if (this.exposure <= 1e-3) return;
+      const W = this.w;
+      const H = this.h;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.fillStyle = `rgba(96, 74, 48, ${0.3 * this.exposure})`;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+    draw(ctx) {
+      if (this.sprite.draw(ctx, this.x, this.y, 0)) {
+        this._drawLift(ctx);
+        return;
+      }
+      const W = this.w;
+      const H = this.h;
+      const gy = H - 200;
+      const wall = ctx.createLinearGradient(0, 0, 0, gy);
+      wall.addColorStop(0, "#2b2c33");
+      wall.addColorStop(1, "#16181d");
+      ctx.fillStyle = wall;
+      ctx.fillRect(0, 0, W, gy);
+      ctx.fillStyle = "#23252b";
+      ctx.fillRect(0, gy, W, H - gy);
+      ctx.strokeStyle = "rgba(120,110,100,0.12)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(W, gy);
+      ctx.stroke();
+      ctx.strokeStyle = "#3d3f47";
+      ctx.lineWidth = 6;
+      ctx.strokeRect(120, 110, 220, 210);
+      ctx.beginPath();
+      ctx.moveTo(230, 110);
+      ctx.lineTo(230, 320);
+      ctx.moveTo(120, 215);
+      ctx.lineTo(340, 215);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(175,185,200,0.22)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(135, 125);
+      ctx.lineTo(220, 205);
+      ctx.moveTo(250, 120);
+      ctx.lineTo(325, 200);
+      ctx.moveTo(130, 230);
+      ctx.lineTo(210, 310);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(0,0,0,0.45)";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(180, 0);
+      ctx.quadraticCurveTo(120, 160, 0, 260);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(W, 0);
+      ctx.lineTo(W - 200, 0);
+      ctx.quadraticCurveTo(W - 130, 140, W, 240);
+      ctx.closePath();
+      ctx.fill();
+      this._drawLift(ctx);
+    }
+  };
+
+  // js/objects/CeilingLampCandle.js
+  var LAMP_H = 540;
+  var LAMP_ASPECT = 0.35;
+  var WICK_RX = 0.508;
+  var WICK_RY = 0.604;
+  var TOP_Y = 0;
+  var CeilingLampCandle = class extends ObjectBase {
+    constructor(opts = {}) {
+      super({
+        id: "ceiling_lamp",
+        name: "天花板吊灯",
+        x: 640,
+        y: TOP_Y + LAMP_H / 2,
+        w: LAMP_H * LAMP_ASPECT,
+        h: LAMP_H,
+        layer: "object",
+        ...opts
+      });
+      this.state = { phase: "unlit", charge: 0 };
+      this._t = 0;
+      this.sprite = new AssetSprite("objects/pendant_lamp.webp", this.w, this.h);
+    }
+    /** 贴图左上角 */
+    get left() {
+      return this.x - this.w / 2;
+    }
+    get top() {
+      return this.y - this.h / 2;
+    }
+    /** 灯芯顶端坐标（光源照射判定目标） */
+    get wick() {
+      return {
+        x: this.left + this.w * WICK_RX,
+        y: this.top + this.h * WICK_RY
+      };
+    }
+    /** 蓄能：传入本帧增量，返回 0~1 进度 */
+    addCharge(delta) {
+      const next = Math.max(0, Math.min(1, this.state.charge + delta));
+      this.state.charge = next;
+      if (this.state.phase === "unlit" && next > 1e-3) {
+        this.state.phase = "kindling";
+        this.setState({ phase: "kindling", charge: next });
+      } else if (this.state.phase === "kindling" && next <= 1e-3) {
+        this.state.phase = "unlit";
+        this.setState({ phase: "unlit", charge: 0 });
+      }
+      return next;
+    }
+    ignite() {
+      this.state.phase = "lit";
+      this.state.charge = 1;
+      this.setState({ phase: "lit", charge: 1 });
+    }
+    get lit() {
+      return this.state.phase === "lit";
+    }
+    update(dt) {
+      this._t += dt;
+    }
+    /** 贴图未加载时的灰盒兜底（只有吊链 + 一支蜡烛） */
+    _drawFallback(ctx) {
+      const { x } = this;
+      const wick = this.wick;
+      ctx.strokeStyle = "#3b3f4a";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, wick.y + 40);
+      ctx.stroke();
+      ctx.fillStyle = "#d7d2c4";
+      ctx.strokeStyle = CONFIG.colors.outline;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.rect(x - 16, wick.y, 32, 52);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // ---- 绘制 ----
+    draw(ctx) {
+      const c = CONFIG.colors;
+      const wick = this.wick;
+      const lit = this.lit;
+      ctx.save();
+      if (this.sprite.loaded) {
+        ctx.drawImage(this.sprite.img, this.left, this.top, this.w, this.h);
+      } else {
+        this._drawFallback(ctx);
+      }
+      if (this.state.phase === "kindling") {
+        const p = this.state.charge;
+        const g = ctx.createRadialGradient(wick.x, wick.y, 0, wick.x, wick.y, 44);
+        g.addColorStop(0, `rgba(255,190,110,${0.5 * p})`);
+        g.addColorStop(1, "rgba(255,190,110,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(wick.x, wick.y, 44, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255,160,70,${0.5 * p})`;
+        ctx.beginPath();
+        ctx.arc(wick.x, wick.y, 3 + 2 * p, 0, Math.PI * 2);
+        ctx.fill();
+        const R = 38;
+        ctx.strokeStyle = "rgba(255,216,138,0.18)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(wick.x, wick.y, R, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255,225,160,0.95)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(wick.x, wick.y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p);
+        ctx.stroke();
+      }
+      if (lit) {
+        const flick = 1 + 0.1 * Math.sin(this._t * 9) + 0.05 * Math.sin(this._t * 17);
+        const room = ctx.createRadialGradient(wick.x, wick.y, 0, wick.x, wick.y, 760);
+        room.addColorStop(0, "rgba(255,208,140,0.26)");
+        room.addColorStop(0.45, "rgba(255,190,115,0.11)");
+        room.addColorStop(1, "rgba(255,175,95,0)");
+        ctx.fillStyle = room;
+        ctx.fillRect(0, 0, CONFIG.view.width, CONFIG.view.height);
+        const glow = ctx.createRadialGradient(wick.x, wick.y - 6, 0, wick.x, wick.y - 6, 110);
+        glow.addColorStop(0, "rgba(255,205,130,0.5)");
+        glow.addColorStop(1, "rgba(255,195,110,0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(wick.x, wick.y - 6, 110, 0, Math.PI * 2);
+        ctx.fill();
+        const fh = 26 * flick;
+        const fw = 11 * flick;
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = c.flame;
+        ctx.beginPath();
+        ctx.moveTo(wick.x - fw / 2, wick.y);
+        ctx.quadraticCurveTo(wick.x - fw, wick.y - fh * 0.55, wick.x, wick.y - fh);
+        ctx.quadraticCurveTo(wick.x + fw, wick.y - fh * 0.55, wick.x + fw / 2, wick.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = c.warmCore;
+        ctx.beginPath();
+        ctx.moveTo(wick.x - fw / 3, wick.y);
+        ctx.quadraticCurveTo(wick.x - fw / 3, wick.y - fh * 0.5, wick.x, wick.y - fh * 0.72);
+        ctx.quadraticCurveTo(wick.x + fw / 3, wick.y - fh * 0.5, wick.x + fw / 3, wick.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+    }
+    /**
+     * 全黑阶段绘制在黑暗遮罩之上的极淡轮廓，
+     * 让玩家知道"天花板上有东西可以照"，但不至于破坏黑暗探索感。
+     */
+    drawDarkHint(ctx) {
+      if (this.lit) return;
+      const wick = this.wick;
+      ctx.save();
+      if (this.sprite.loaded) {
+        ctx.globalAlpha = 0.16;
+        ctx.drawImage(this.sprite.img, this.left, this.top, this.w, this.h);
+      } else {
+        ctx.globalAlpha = 0.2;
+        ctx.strokeStyle = "rgba(196,204,220,0.9)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(this.x, 0);
+        ctx.lineTo(this.x, wick.y + 40);
+        ctx.stroke();
+        ctx.strokeRect(this.x - 18, wick.y, 36, 52);
+      }
+      ctx.globalAlpha = 1;
+      const g = ctx.createRadialGradient(wick.x, wick.y, 0, wick.x, wick.y, 52);
+      g.addColorStop(0, "rgba(255,222,160,0.5)");
+      g.addColorStop(1, "rgba(255,222,160,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(wick.x, wick.y, 52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  // js/scenes/Level2.js
+  var Level2 = class extends Scene {
+    constructor(game2) {
+      super(game2, { id: "level2", name: "第二关 · 停电与火灾" });
+      this.phase = "seek";
+      this._alive = true;
+      this.hintEl = document.getElementById("hint");
+      this.room = this.addObject(new RoomInterior());
+      this.lamp = this.addObject(new CeilingLampCandle());
+      this.light = this.addSystem(new Light(game2, { mode: "dark" }));
+      this._lampReach = 86;
+      this._chargeTime = 1.2;
+      this._revealTime = 1.3;
+      this._envReveal = 0;
+      this._offs = [
+        bus.on("input:down", (p) => this._onInputDown(p))
+      ];
+    }
+    enter() {
+      this.light.set({ on: true, mode: "dark" });
+      this.light.setReveal(0);
+      this._envReveal = 0;
+      this.room.exposure = 0;
+      this.phase = "seek";
+      this._setHint("利用手中的光，重新点亮场景中的其他光源。");
+      this.game.state = "PLAYING";
+    }
+    exit() {
+      this._alive = false;
+      this._offs.forEach((f) => f());
+      this._offs = [];
+    }
+    _setHint(text) {
+      if (this.hintEl) this.hintEl.textContent = text;
+    }
+    // ---- 光环照住灯芯：蓄能 ----
+    _updateLampCharge(dt) {
+      if (this.phase !== "seek" && this.phase !== "igniting") return;
+      const w = this.lamp.wick;
+      const d = Math.hypot(this.light.x - w.x, this.light.y - w.y);
+      if (d <= this._lampReach) {
+        this.phase = "igniting";
+        const p = this.lamp.addCharge(dt / this._chargeTime);
+        if (p >= 1) this._onLampLit();
+      } else if (this.lamp.state.charge > 0) {
+        const p = this.lamp.addCharge(-dt * 0.7);
+        if (p <= 1e-3) this.phase = "seek";
+      }
+    }
+    // ---- 蜡烛灯点燃 ----
+    _onLampLit() {
+      if (this.phase === "lit" || this.phase === "reveal") return;
+      this.phase = "lit";
+      this.lamp.ignite();
+      this._setHint("");
+      bus.emit("level2:lamp-lit", {});
+      setTimeout(() => {
+        if (!this._alive || this.phase !== "lit") return;
+        this.phase = "reveal";
+        this._setHint("");
+      }, 420);
+    }
+    // ---- 房间整体亮起 → 进入对话（对话期间画面里不出整身立绘，避免和对话框立绘重复）----
+    _updateReveal(dt) {
+      this._envReveal = Math.min(1, this._envReveal + dt / this._revealTime);
+      this.light.setReveal(this._envReveal);
+      this.room.exposure = this._envReveal;
+      if (this._envReveal >= 1) {
+        this.phase = "dialogue";
+        this.game.state = "DIALOGUE";
+        bus.emit("level2:illuminated", {});
+        this.game.dialogue.play("Dialogue_Level2", [], () => this._afterDialogue());
+      }
+    }
+    // ---- 对话结束：直接给"追上老师"的提示，画面里不再浮现老师立绘 ----
+    _afterDialogue() {
+      if (!this._alive) return;
+      this.game.state = "PLAYING";
+      this.phase = "follow";
+      this._setHint("点击老师离开的方向，追上老师。");
+    }
+    // ---- 点击处理：老师离开的方向 ----
+    _onInputDown(p) {
+      if (this.game.state !== "PLAYING") return;
+      if (this.phase !== "follow") return;
+      if (p.x > 560) {
+        this._followTeacher();
+      }
+    }
+    async _followTeacher() {
+      this.phase = "transition";
+      this.game.state = "TRANSITION";
+      this._setHint("");
+      bus.emit("level2:follow", {});
+      await this.game.transition.blackout("", CONFIG.transition.fade);
+      await this._wait(CONFIG.transition.hold);
+      this.phase = "complete";
+      bus.emit("level2:complete", {});
+      this.game.switchScene("level3");
+      await this.game.transition.fadeIn(CONFIG.transition.fade);
+    }
+    _wait(ms) {
+      return new Promise((r) => setTimeout(r, ms));
+    }
+    update(dt) {
+      super.update(dt);
+      if (this.phase === "seek" || this.phase === "igniting") {
+        this._updateLampCharge(dt);
+      } else if (this.phase === "reveal") {
+        this._updateReveal(dt);
+      }
+    }
+    // ---- 绘制 ----
+    draw(ctx) {
+      for (const layer of ["background", "object", "interaction"]) {
+        for (const obj of this.objects.values()) {
+          if (obj.layer === layer && obj.visible && obj.draw) obj.draw(ctx);
+        }
+      }
+      for (const obj of this.objects.values()) {
+        if (obj.layer === "character" && obj.visible && obj.draw) obj.draw(ctx);
+      }
+      this.light.drawMask(ctx);
+      if (this.phase === "seek" || this.phase === "igniting") {
+        this.lamp.drawDarkHint(ctx);
+      }
+      this.light.drawHalo(ctx);
+    }
+  };
+
+  // js/objects/DoorBackWall.js
+  var DoorBackWall = class extends ObjectBase {
+    constructor(opts = {}) {
+      super({
+        id: "corridor",
+        name: "走廊",
+        x: CONFIG.view.width / 2,
+        y: CONFIG.view.height / 2,
+        w: CONFIG.view.width,
+        h: CONFIG.view.height,
+        layer: "background",
+        ...opts
+      });
+      this.sprite = new AssetSprite("scenes/level3_corridor.webp", this.w, this.h);
+      this.intensity = 0;
+    }
+    draw(ctx) {
+      if (this.sprite.draw(ctx, this.x, this.y, 0)) return;
+      const W = this.w;
+      const H = this.h;
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, "#2f4a38");
+      g.addColorStop(1, "#22362a");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "rgba(20, 30, 24, 0.6)";
+      ctx.fillRect(0, H * 0.6, W, H * 0.4);
+      ctx.strokeStyle = "#6e6a4e";
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(0, 96);
+      ctx.lineTo(760, 96);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(420, 0);
+      ctx.lineTo(420, 96);
+      ctx.stroke();
+      ctx.fillStyle = "#1b2a20";
+      ctx.fillRect(913, 152, 287, 464);
+    }
+    /**
+     * 门后透进来的光（只在观察窗裁剪区内调用）。
+     * @param {{x:number,y:number,w:number,h:number}} rect 门矩形
+     * @param {{x:number,y:number}} focus 观察窗中心
+     */
+    drawBehind(ctx, rect, focus) {
+      const i = this.intensity;
+      if (i <= 2e-3) return;
+      ctx.save();
+      const cx = focus.x;
+      const cy = focus.y - 6;
+      const base = ctx.createRadialGradient(cx, cy, 6, cx, cy, 210);
+      base.addColorStop(0, `rgba(255, 214, 148, ${0.52 * i})`);
+      base.addColorStop(0.55, `rgba(238, 176, 104, ${0.34 * i})`);
+      base.addColorStop(1, `rgba(196, 126, 66, ${0.16 * i})`);
+      ctx.fillStyle = base;
+      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.globalCompositeOperation = "lighter";
+      const hot = ctx.createRadialGradient(cx, cy, 0, cx, cy, 70);
+      hot.addColorStop(0, `rgba(255, 248, 220, ${0.3 * i})`);
+      hot.addColorStop(1, "rgba(255, 248, 220, 0)");
+      ctx.fillStyle = hot;
+      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.restore();
+    }
+  };
+
+  // js/objects/DoorWithWindow.js
+  var DoorWithWindow = class extends ObjectBase {
+    constructor({ win = { cx: -4, cy: -98, w: 185, h: 187 }, ...opts } = {}) {
+      super({
+        id: "door",
+        name: "关着的门",
+        x: 1056,
+        y: 384,
+        w: 287,
+        h: 464,
+        layer: "object",
+        ...opts
+      });
+      this._win = win;
+      this.through = 0;
+    }
+    get panelRect() {
+      return { x: this.x - this.w / 2, y: this.y - this.h / 2, w: this.w, h: this.h };
+    }
+    get windowRect() {
+      const w = this._win;
+      return {
+        x: this.x + w.cx - w.w / 2,
+        y: this.y + w.cy - w.h / 2,
+        w: w.w,
+        h: w.h
+      };
+    }
+    get windowCenter() {
+      const r = this.windowRect;
+      return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+    }
+    /** 拱形观察窗路径（上圆下方），用于裁剪"门后"的绘制 */
+    windowPath(ctx) {
+      const r = this.windowRect;
+      const rad = r.w / 2;
+      ctx.beginPath();
+      ctx.moveTo(r.x, r.y + r.h);
+      ctx.lineTo(r.x, r.y + rad);
+      ctx.arc(r.x + rad, r.y + rad, rad, Math.PI, 0, false);
+      ctx.lineTo(r.x + r.w, r.y + r.h);
+      ctx.closePath();
+    }
+    /**
+     * 玻璃受光：光透过磨砂玻璃时整块泛一层暖白，边缘更亮。
+     * 人形剪影画在玻璃下面，所以这一层要足够淡，不能把剪影糊掉。
+     */
+    drawGlass(ctx) {
+      const t = this.through;
+      if (t <= 2e-3) return;
+      const r = this.windowRect;
+      ctx.save();
+      this.windowPath(ctx);
+      ctx.clip();
+      ctx.globalCompositeOperation = "lighter";
+      const g = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h);
+      g.addColorStop(0, `rgba(255, 240, 208, ${0.2 * t})`);
+      g.addColorStop(0.5, `rgba(255, 246, 222, ${0.1 * t})`);
+      g.addColorStop(1, `rgba(255, 236, 196, ${0.16 * t})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.strokeStyle = `rgba(255, 248, 228, ${0.3 * t})`;
+      ctx.lineWidth = 5;
+      this.windowPath(ctx);
+      ctx.stroke();
+      ctx.restore();
+    }
+    /** 门口地面被光环照亮的一小片（让"照门"这件事有反馈） */
+    drawSpill(ctx) {
+      const t = this.through;
+      if (t <= 0.01) return;
+      const r = this.windowRect;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const g = ctx.createRadialGradient(
+        r.x + r.w / 2,
+        r.y + r.h,
+        6,
+        r.x + r.w / 2,
+        r.y + r.h,
+        150
+      );
+      g.addColorStop(0, `rgba(255, 236, 196, ${0.16 * t})`);
+      g.addColorStop(1, "rgba(255, 236, 196, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(r.x + r.w / 2, r.y + r.h + 26, 76, 30, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  // js/objects/BehindDoorFigure.js
+  var SHADOW = "10, 9, 11";
+  var BehindDoorFigure = class extends ObjectBase {
+    constructor(opts = {}) {
+      super({
+        id: "behind_door_figure",
+        name: "门后的人",
+        x: 640,
+        y: 430,
+        w: 210,
+        h: 470,
+        layer: "object",
+        ...opts
+      });
+      this.clarity = 0;
+      this.rx = opts.rx ?? this.w * 0.42;
+      this.ry = opts.ry ?? this.h * 0.24;
+    }
+    update() {
+    }
+    /**
+     * @param {object} opts
+     * @param {number} opts.alpha 额外透明度系数（0~1）
+     */
+    draw(ctx, opts = {}) {
+      const alphaScale = opts.alpha ?? 1;
+      if (alphaScale <= 4e-3) return;
+      const a = (0.34 + 0.32 * this.clarity) * alphaScale;
+      const rx = this.rx;
+      const ry = this.ry;
+      if (rx <= 1 || ry <= 1) return;
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.scale(1, ry / rx);
+      const g = ctx.createRadialGradient(0, 0, rx * 0.05, 0, 0, rx);
+      g.addColorStop(0, `rgba(${SHADOW}, ${a})`);
+      g.addColorStop(0.5, `rgba(${SHADOW}, ${a * 0.92})`);
+      g.addColorStop(0.78, `rgba(${SHADOW}, ${a * 0.55})`);
+      g.addColorStop(1, `rgba(${SHADOW}, 0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  // js/scenes/Level3.js
+  var Level3 = class extends Scene {
+    constructor(game2) {
+      super(game2, { id: "level3", name: "第三关 · 门后的人影" });
+      this.phase = "search";
+      this._alive = true;
+      this.hintEl = document.getElementById("hint");
+      this.backWall = this.addObject(new DoorBackWall());
+      this.figure = this.addObject(new BehindDoorFigure({
+        x: 1052,
+        y: 292,
+        rx: 56,
+        ry: 74
+      }));
+      this.door = this.addObject(new DoorWithWindow());
+      this.light = this.addSystem(new Light(game2, { mode: "normal", ambient: 0.34 }));
+      this._through = 0;
+      this._holdTime = 2.4;
+      this._hintStage = "";
+      this._offs = [];
+    }
+    enter() {
+      this.light.set({ on: true, mode: "normal", ambient: 0.34 });
+      this.game.input.x = 430;
+      this.game.input.y = 590;
+      this.light.x = 430;
+      this.light.y = 590;
+      this._setHint("");
+      this._locked = true;
+      this.game.state = "DIALOGUE";
+      this.game.dialogue.play("Dialogue_Level3Open", [], () => {
+        if (!this._alive) return;
+        this._locked = false;
+        this.game.state = "PLAYING";
+        this._setHint("利用光源，照亮门后的人影。");
+      });
+    }
+    exit() {
+      this._alive = false;
+      this._offs.forEach((f) => f());
+      this._offs = [];
+    }
+    _setHint(text) {
+      if (this.hintEl) this.hintEl.textContent = text;
+    }
+    /** 光环是否照住了观察窗（判定区） */
+    _windowLit() {
+      const r = this.door.windowRect;
+      const cx = Math.max(r.x, Math.min(this.light.x, r.x + r.w));
+      const cy = Math.max(r.y, Math.min(this.light.y, r.y + r.h));
+      return Math.hypot(this.light.x - cx, this.light.y - cy) <= this.light.radius * 0.85;
+    }
+    _applyState() {
+      this.door.through = this._through;
+      this.backWall.intensity = this._through;
+      this.figure.clarity = this._through;
+    }
+    _updateThrough(dt) {
+      if (this.phase !== "search" && this.phase !== "passing") return;
+      if (this._locked) return;
+      if (this._windowLit()) {
+        this.phase = "passing";
+        this._through = Math.min(1, this._through + dt / this._holdTime);
+        if (this._hintStage !== "passing") {
+          this._hintStage = "passing";
+          this._setHint("");
+        }
+      } else if (this._through > 0) {
+        this._through = Math.max(0, this._through - dt * 0.45);
+        if (this._through <= 1e-3) {
+          this.phase = "search";
+          this._hintStage = "";
+          this._setHint("");
+        }
+      }
+      this._applyState();
+      if (this._through >= 1) this._onRevealed();
+    }
+    _onRevealed() {
+      if (this.phase === "revealed" || this.phase === "dialogue") return;
+      this.phase = "revealed";
+      this._setHint("");
+      bus.emit("level3:figure-revealed", {});
+      setTimeout(() => {
+        if (!this._alive || this.phase !== "revealed") return;
+        this.phase = "dialogue";
+        this.game.state = "DIALOGUE";
+        this.game.dialogue.play("Dialogue_Level3", [], () => this._afterDialogue());
+      }, 900);
+    }
+    async _afterDialogue() {
+      if (!this._alive) return;
+      this.phase = "transition";
+      this.game.state = "TRANSITION";
+      this._setHint("");
+      bus.emit("level3:dialogue-done", {});
+      await this.game.transition.blackout("", CONFIG.transition.fade);
+      await this._wait(CONFIG.transition.hold);
+      if (!this._alive) return;
+      this.game.switchScene("level4");
+      await this.game.transition.fadeIn(CONFIG.transition.fade);
+      this.phase = "complete";
+      bus.emit("level3:complete", {});
+    }
+    _wait(ms) {
+      return new Promise((r) => setTimeout(r, ms));
+    }
+    update(dt) {
+      super.update(dt);
+      this._updateThrough(dt);
+    }
+    draw(ctx) {
+      const p = this.door.panelRect;
+      const focus = this.door.windowCenter;
+      this.backWall.draw(ctx);
+      ctx.save();
+      this.door.windowPath(ctx);
+      ctx.clip();
+      this.backWall.drawBehind(ctx, p, focus);
+      this.figure.draw(ctx);
+      ctx.restore();
+      this.door.drawGlass(ctx);
+      this.door.drawSpill(ctx);
+      this.light.drawMask(ctx);
+      this.light.drawHalo(ctx);
+    }
+  };
+
+  // js/systems/HaloOfferSystem.js
+  var HaloOfferSystem = class {
+    constructor(game2, { light, getTarget, radius = 52, holdTime = 1.5, onOffered = null } = {}) {
+      this.game = game2;
+      this.light = light;
+      this.getTarget = getTarget || (() => null);
+      this.radius = radius;
+      this.holdTime = holdTime;
+      this.onOffered = onOffered;
+      this.progress = 0;
+      this.done = false;
+      this.active = true;
+      this.hint = true;
+    }
+    reset() {
+      this.progress = 0;
+      this.done = false;
+      this.active = true;
+      this.hint = true;
+    }
+    update(dt) {
+      if (!this.active || this.done) return;
+      const t = this.getTarget();
+      if (!t) return;
+      const d = Math.hypot(this.light.x - t.x, this.light.y - t.y);
+      const within = this.game.state === "PLAYING" && d <= this.radius;
+      if (within) {
+        this.progress = Math.min(1, this.progress + dt / this.holdTime);
+        if (this.progress >= 1) {
+          this.done = true;
+          this.active = false;
+          bus.emit("halo:offered", { x: t.x, y: t.y });
+          if (this.onOffered) this.onOffered({ x: t.x, y: t.y });
+        }
+      } else if (this.progress > 0) {
+        this.progress = Math.max(0, this.progress - dt * 0.85);
+      }
+    }
+    /** 落点提示：虚线光环 + 蓄能进度弧。绘制在黑暗遮罩之后、光环之前。 */
+    drawHint(ctx) {
+      if (!this.hint) return;
+      const t = this.getTarget();
+      if (!t) return;
+      const p = this.progress;
+      ctx.save();
+      ctx.translate(t.x, t.y);
+      if (p < 0.05) {
+        ctx.setLineDash([7, 8]);
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = "rgba(255, 236, 190, 0.3)";
+        ctx.shadowColor = "rgba(255, 216, 150, 0.25)";
+        ctx.shadowBlur = 6;
+        ctx.beginPath();
+        ctx.ellipse(0, -18, 30, 9, -0.12, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.setLineDash([]);
+      }
+      if (p > 4e-3) {
+        ctx.strokeStyle = "rgba(255, 244, 208, 0.92)";
+        ctx.lineWidth = 3;
+        ctx.shadowColor = "rgba(255, 226, 160, 0.8)";
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(0, 0, this.radius * 0.95, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+      ctx.restore();
+    }
+    destroy() {
+      this.active = false;
+    }
+  };
+
+  // js/objects/RooftopSky.js
+  function lcg(seed) {
+    let s = seed >>> 0;
+    return () => (s = Math.imul(s, 1664525) + 1013904223 >>> 0) / 4294967296;
+  }
+  var HORIZON = 566;
+  var PARAPET = 540;
+  var FLOOR_Y = 588;
+  var RooftopSky = class extends ObjectBase {
+    constructor(opts = {}) {
+      super({
+        id: "rooftopSky",
+        name: "天台",
+        x: CONFIG.view.width / 2,
+        y: CONFIG.view.height / 2,
+        w: CONFIG.view.width,
+        h: CONFIG.view.height,
+        layer: "background",
+        ...opts
+      });
+      this.sprite = new AssetSprite("scenes/ending_rooftop.webp", this.w, this.h);
+      this._t = 0;
+      const rnd = lcg(20261213);
+      this.stars = Array.from({ length: 96 }, () => ({
+        x: rnd() * CONFIG.view.width,
+        y: rnd() * (HORIZON - 110),
+        r: 0.5 + rnd() * 1.35,
+        p: rnd() * Math.PI * 2,
+        sp: 0.5 + rnd() * 1.6
+      }));
+      this.buildings = [];
+      let bx = -30;
+      while (bx < CONFIG.view.width + 40) {
+        const bw = 24 + rnd() * 66;
+        const bh = 34 + rnd() * 148;
+        this.buildings.push({
+          x: bx,
+          w: bw,
+          h: bh,
+          seed: rnd(),
+          lights: Math.floor(2 + rnd() * 5)
+        });
+        bx += bw + 5 + rnd() * 12;
+      }
+      this.wind = Array.from({ length: 7 }, () => ({
+        y: 220 + rnd() * 400,
+        x: rnd() * CONFIG.view.width,
+        len: 60 + rnd() * 150,
+        sp: 14 + rnd() * 26,
+        a: 0.025 + rnd() * 0.045
+      }));
+    }
+    update(dt) {
+      this._t += dt;
+      for (const st of this.wind) {
+        st.x -= st.sp * dt;
+        if (st.x + st.len < -60) st.x = CONFIG.view.width + 60;
+      }
+    }
+    draw(ctx) {
+      if (this.sprite.draw(ctx, this.x, this.y, this.rotation)) return;
+      const W = this.w;
+      const H = this.h;
+      ctx.save();
+      const sky = ctx.createLinearGradient(0, 0, 0, HORIZON);
+      sky.addColorStop(0, "#06091a");
+      sky.addColorStop(0.42, "#0e1430");
+      sky.addColorStop(0.78, "#1b2445");
+      sky.addColorStop(1, "#2b3557");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, W, HORIZON);
+      for (const s of this.stars) {
+        ctx.globalAlpha = 0.5 + 0.5 * Math.sin(this._t * s.sp + s.p);
+        ctx.fillStyle = "#fdf6e3";
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      const mx = 1016;
+      const my = 128;
+      const mr = 44;
+      const mg = ctx.createRadialGradient(mx, my, mr * 0.4, mx, my, mr * 4.4);
+      mg.addColorStop(0, "rgba(255, 246, 214, 0.26)");
+      mg.addColorStop(0.42, "rgba(222, 224, 200, 0.09)");
+      mg.addColorStop(1, "rgba(198, 208, 240, 0)");
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.arc(mx, my, mr * 4.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fbf3d6";
+      ctx.beginPath();
+      ctx.arc(mx, my, mr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(222, 212, 176, 0.45)";
+      ctx.beginPath();
+      ctx.arc(mx - 13, my - 10, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(mx + 15, my + 13, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(mx + 5, my - 21, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      const haze = ctx.createLinearGradient(0, HORIZON - 150, 0, HORIZON + 20);
+      haze.addColorStop(0, "rgba(104, 124, 176, 0)");
+      haze.addColorStop(1, "rgba(118, 138, 186, 0.26)");
+      ctx.fillStyle = haze;
+      ctx.fillRect(0, HORIZON - 150, W, 170);
+      for (const b of this.buildings) {
+        const top = HORIZON - b.h;
+        ctx.fillStyle = "#0b1020";
+        ctx.fillRect(b.x, top, b.w, b.h + 24);
+        for (let i = 0; i < b.lights; i++) {
+          const wx = b.x + 5 + (i * 13 + b.seed * 37) % Math.max(8, b.w - 12);
+          const wy = top + 12 + (i * 19 + b.seed * 71) % Math.max(10, b.h - 24);
+          ctx.fillStyle = "rgba(255, 214, 138, 0.42)";
+          ctx.fillRect(wx, wy, 2.4, 3.2);
+        }
+      }
+      ctx.fillStyle = "#1a2030";
+      ctx.fillRect(0, PARAPET, W, FLOOR_Y - PARAPET);
+      ctx.fillStyle = "rgba(148, 170, 224, 0.18)";
+      ctx.fillRect(0, PARAPET, W, 2);
+      ctx.strokeStyle = "rgba(120, 140, 180, 0.08)";
+      ctx.lineWidth = 1;
+      for (let x = 40; x < W; x += 92) {
+        ctx.beginPath();
+        ctx.moveTo(x, PARAPET + 2);
+        ctx.lineTo(x, FLOOR_Y);
+        ctx.stroke();
+      }
+      const floor = ctx.createLinearGradient(0, FLOOR_Y, 0, H);
+      floor.addColorStop(0, "#2a3142");
+      floor.addColorStop(0.45, "#1b2130");
+      floor.addColorStop(1, "#0e121a");
+      ctx.fillStyle = floor;
+      ctx.fillRect(0, FLOOR_Y, W, H - FLOOR_Y);
+      ctx.strokeStyle = "rgba(140, 160, 200, 0.07)";
+      for (let i = 1; i <= 4; i++) {
+        const y = FLOOR_Y + Math.pow(i / 4, 1.7) * (H - FLOOR_Y);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#0d1220";
+      ctx.fillRect(86, FLOOR_Y - 96, 74, 96);
+      ctx.beginPath();
+      ctx.ellipse(123, FLOOR_Y - 96, 37, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(112, FLOOR_Y - 24, 7, 24);
+      ctx.fillRect(127, FLOOR_Y - 24, 7, 24);
+      for (const st of this.wind) {
+        ctx.strokeStyle = `rgba(190, 210, 255, ${st.a})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(st.x, st.y);
+        ctx.lineTo(st.x + st.len, st.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  };
+
+  // js/scenes/Level4.js
+  var HEAD_POINT = { x: 640, y: 189 };
+  var Level4 = class extends Scene {
+    constructor(game2) {
+      super(game2, { id: "level4", name: "结尾 · 天台" });
+      this.phase = "approach";
+      this._alive = true;
+      this.hintEl = document.getElementById("hint");
+      this.sky = this.addObject(new RooftopSky());
+      this.headPoint = HEAD_POINT;
+      this.light = this.addSystem(new Light(game2, { mode: "normal", ambient: 0.62 }));
+      this.offer = this.addSystem(new HaloOfferSystem(game2, {
+        light: this.light,
+        getTarget: () => this.headPoint,
+        radius: 54,
+        holdTime: 1.6,
+        onOffered: () => this._onOffered()
+      }));
+      this._glow = 0;
+      this._title = 0;
+      this._done = false;
+      this._offs = [];
+    }
+    enter() {
+      this.light.set({ mode: "normal", ambient: 0.62 });
+      this.light.setReveal(0);
+      this.light.setAnchor(null);
+      this.offer.reset();
+      this.phase = "approach";
+      this._glow = 0;
+      this._title = 0;
+      this._done = false;
+      this._setHint("");
+      this.game.state = "PLAYING";
+      bus.emit("level4:enter", {});
+    }
+    exit() {
+      this._alive = false;
+      this.light.setAnchor(null);
+      this._offs.forEach((f) => f());
+      this._offs = [];
+    }
+    _setHint(text) {
+      if (this.hintEl) this.hintEl.textContent = text;
+    }
+    // ---- 光环落位 ----
+    _onOffered() {
+      if (this.phase !== "approach" && this.phase !== "offering") return;
+      this.phase = "offering";
+      this.offer.hint = false;
+      const hp = this.headPoint;
+      this.light.setAnchor({ x: hp.x, y: hp.y });
+      this._setHint("");
+      bus.emit("level4:halo-offered", { x: hp.x, y: hp.y });
+      setTimeout(() => {
+        if (!this._alive || this.phase !== "offering") return;
+        this.phase = "dialogue";
+        this.game.state = "DIALOGUE";
+        this.game.dialogue.play("Dialogue_Final", [], () => this._afterDialogue());
+      }, 1100);
+    }
+    // ---- 对话结束：暖光扩散 → 结局 ----
+    _afterDialogue() {
+      if (!this._alive) return;
+      this.phase = "ending";
+      this.game.state = "TRANSITION";
+      this._setHint("");
+      bus.emit("level4:ending", {});
+    }
+    update(dt) {
+      super.update(dt);
+      if (this.phase === "approach" && this.offer.progress > 0.02) {
+        this.phase = "offering";
+        this._setHint("");
+      }
+      if (this.phase === "ending") {
+        this._glow = Math.min(1, this._glow + dt / 2.6);
+        this.light.setReveal(this._glow * 0.92);
+        if (this._glow >= 1) {
+          this.phase = "complete";
+          this.game.state = "COMPLETED";
+          if (!this._done) {
+            this._done = true;
+            bus.emit("GameCompleted", {});
+          }
+        }
+      } else if (this.phase === "complete") {
+        this._title = Math.min(1, this._title + dt / 1.2);
+      }
+    }
+    // ---- 绘制 ----
+    draw(ctx) {
+      this.sky.draw(ctx);
+      this.light.drawMask(ctx);
+      if (this.offer.hint) this.offer.drawHint(ctx);
+      this.light.drawHalo(ctx);
+      if (this._glow > 0) this._drawEndingGlow(ctx);
+      if (this._title > 0) this._drawTitle(ctx);
+    }
+    /** 头顶暖光向外扩散，最后整屏被光吃掉 */
+    _drawEndingGlow(ctx) {
+      const hp = this.headPoint;
+      const t = this._glow;
+      const r = 90 + t * 980;
+      ctx.save();
+      const g = ctx.createRadialGradient(hp.x, hp.y, 0, hp.x, hp.y, r);
+      g.addColorStop(0, `rgba(255, 250, 226, ${0.55 * t})`);
+      g.addColorStop(0.35, `rgba(255, 226, 158, ${0.3 * t})`);
+      g.addColorStop(1, "rgba(255, 200, 120, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, this.game.W, this.game.H);
+      if (t > 0.55) {
+        ctx.fillStyle = `rgba(255, 248, 232, ${(t - 0.55) * 1.05})`;
+        ctx.fillRect(0, 0, this.game.W, this.game.H);
+      }
+      ctx.restore();
+    }
+    /** 结局字卡（只放作品名与原型说明，不写剧情台词） */
+    _drawTitle(ctx) {
+      const W = this.game.W;
+      const H = this.game.H;
+      ctx.save();
+      ctx.globalAlpha = this._title;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.shadowColor = "rgba(255, 252, 240, 0.9)";
+      ctx.shadowBlur = 24;
+      ctx.fillStyle = "rgba(28, 22, 16, 0.9)";
+      ctx.font = '600 48px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText("升天许可", W / 2, H * 0.24);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(52, 44, 34, 0.62)";
+      ctx.font = '400 14px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText("［原型演示结束 · 结局台词与正式演出待补充］", W / 2, H * 0.24 + 52);
+      ctx.restore();
+    }
+  };
+
+  // js/main.js
+  var canvas = document.getElementById("game");
+  var transitionEl = document.getElementById("transition");
+  var game = new Game({ canvas, transitionEl });
+  game.dialogue = new DialogueSystem(document.body);
+  game.audio = new AudioSystem();
+  game.audio.init();
+  game.registerScene("level1", (g) => new Level1(g));
+  game.registerScene("level2", (g) => new Level2(g));
+  game.registerScene("level3", (g) => new Level3(g));
+  game.registerScene("level4", (g) => new Level4(g));
+  var applyStageScale = () => {
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const s = Math.max(vw / 1280, vh / 720);
+    canvas.style.width = `${Math.round(1280 * s)}px`;
+    canvas.style.height = `${Math.round(720 * s)}px`;
+    document.documentElement.style.setProperty("--ui-scale", s.toFixed(4));
+  };
+  applyStageScale();
+  window.addEventListener("resize", applyStageScale);
+  window.addEventListener("orientationchange", applyStageScale);
+  document.getElementById("restart").addEventListener("click", () => {
+    if (game.dialogue.active) game.dialogue.close();
+    game.transition.reset();
+    game.state = "PLAYING";
+    game.switchScene("level1");
+  });
+  window.game = game;
+  window.bus = bus;
+  game.transition.reset();
+  game.start("level1");
+  window.__GAME_READY__ = true;
+  bus.on("glasses:snapped", () => console.log("[flow] 眼镜吸附到蛋糕上方 → 开始折射"));
+  bus.on("level1:ignited", () => console.log("[flow] 蜡烛点燃 → Dialogue_Level1"));
+  bus.on("level1:complete", () => console.log("[flow] 第一关完成 → 切换第二关"));
+  bus.on("level2:lamp-lit", () => console.log("[flow] 天花板蜡烛灯点燃 → 整间屋子亮起"));
+  bus.on("level2:illuminated", () => console.log("[flow] 房间点亮完成 → Dialogue_Level2"));
+  bus.on("level2:follow", () => console.log("[flow] 跟随老师 → 切换第三关"));
+  bus.on("level2:complete", () => console.log("[flow] 第二关完成"));
+  bus.on("level3:figure-revealed", () => console.log("[flow] 门后人影完整显现 → Dialogue_Level3"));
+  bus.on("level3:dialogue-done", () => console.log("[flow] 第三关对话结束 → 黑屏"));
+  bus.on("level3:complete", () => console.log("[flow] 第三关完成 → 切结尾天台"));
+  bus.on("level4:enter", () => console.log("[flow] 进入结尾天台（把光环放到主角头顶）"));
+  bus.on("level4:halo-offered", () => console.log("[flow] 光环落在主角头顶 → Dialogue_Final"));
+  bus.on("level4:ending", () => console.log("[flow] 结尾演出开始（暖光扩散）"));
+  bus.on("GameCompleted", () => console.log("[flow] GameCompleted · 原型结束"));
+})();
+
+  </script>
+</body>
+</html>
