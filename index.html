@@ -36,7 +36,8 @@ html, body {
   inset: 0;
   width: 100%;
   height: 100%;
-  background: #12141b;
+  /* 手机竖屏是 contain 显示，上下会露出这一层：给一点深海蓝，别是一块死黑 */
+  background: radial-gradient(120% 95% at 50% 38%, #1b2e46 0%, #0e1626 58%, #070b12 100%);
   overflow: hidden;
 }
 
@@ -109,28 +110,6 @@ html, body {
   background: linear-gradient(90deg, rgba(255, 226, 150, 0.42), rgba(255, 244, 205, 0.62));
   border-radius: 99px;
   transition: width 0.08s linear;
-}
-
-/* 重开按钮（调试用）：右上角，避免压住对话提示 */
-#restart {
-  position: absolute;
-  z-index: 6;
-  right: 16px;
-  top: 16px;
-  width: 42px;
-  height: 42px;
-  font-size: 20px;
-  cursor: pointer;
-  color: #f3e6c4;
-  background: rgba(28, 31, 42, 0.8);
-  border: 1px solid rgba(255, 216, 138, 0.35);
-  border-radius: 10px;
-  transition: background 0.2s, border-color 0.2s;
-}
-
-#restart:hover {
-  background: rgba(48, 52, 68, 0.9);
-  border-color: rgba(255, 216, 138, 0.7);
 }
 
 /* ============ 对话框 ============
@@ -303,18 +282,6 @@ html, body {
   color: #f3e6c4;
 }
 
-/* 调试标签 */
-#badge {
-  position: absolute;
-  z-index: 6;
-  left: 18px;
-  top: 18px;
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  color: rgba(232, 236, 244, 0.45);
-  pointer-events: none;
-}
-
 /* ---- 启动失败提示：把"黑屏"变成一句能看懂的话 ---- */
 #boot-error {
   position: absolute;
@@ -401,8 +368,6 @@ html, body {
   }
 
   .dlg-text { font-size: calc(15px * var(--ui-scale)); line-height: 1.75; }
-
-  #badge { display: none; }
 }
 
 /* ============ 矮屏兜底（手机横屏，高 ≤ 520px） ============
@@ -441,9 +406,6 @@ html, body {
       <div id="focus-progress"></div>
     </div>
 
-    <!-- 重开按钮（调试用） -->
-    <button id="restart" title="重新开始第一关">↺</button>
-
     <!-- 对话 UI：左侧立绘 + 白色半透明对话框 -->
     <div id="dialogue">
       <div class="dlg-portrait"><img id="dlg-portrait-img" alt="" /></div>
@@ -459,9 +421,6 @@ html, body {
     <div id="transition">
       <div class="transition-text"></div>
     </div>
-
-    <!-- 左上角调试标签 -->
-    <div id="badge">原型 · 第一～四关</div>
 
     <!--
       启动失败提示：ES Modules 在 file:// 下会被浏览器安全策略拦掉，
@@ -1577,13 +1536,13 @@ html, body {
 
   // js/scenes/Title.js
   var LABEL = "开始游戏";
-  var FONT = '46px "Songti SC", "STSong", "SimSun", "Times New Roman", serif';
-  var TRACKING = 14;
+  var FONT = '600 42px "Songti SC", "STSong", "SimSun", "Times New Roman", serif';
+  var TRACKING = 18;
   var Title = class extends Scene {
     constructor(game2) {
       super(game2, { id: "title", name: "标题页 · 开始游戏" });
-      this.bg = new AssetSprite("scenes/limbo_sky.webp", game2.W, game2.H);
-      this.center = { x: game2.W / 2, y: game2.H * 0.74 };
+      this.bg = new AssetSprite("scenes/opening_cover.webp", game2.W, game2.H);
+      this.center = { x: 250, y: 586 };
       this.glow = 0;
       this._t = 0;
       this._started = false;
@@ -1594,19 +1553,11 @@ html, body {
       if (hint) hint.textContent = "";
       const prog = document.getElementById("focus-wrap");
       if (prog) prog.style.opacity = "0";
-      const badge = document.getElementById("badge");
-      if (badge) badge.style.display = "none";
-      const restart = document.getElementById("restart");
-      if (restart) restart.style.display = "none";
       this.game.state = "PLAYING";
     }
     exit() {
       this._offs.forEach((f) => f());
       this._offs = [];
-      const badge = document.getElementById("badge");
-      if (badge) badge.style.display = "";
-      const restart = document.getElementById("restart");
-      if (restart) restart.style.display = "";
     }
     /** 点击任意位置进入序章（发光只做提示，不做唯一热区，免得玩家找不到） */
     async _begin() {
@@ -1624,7 +1575,7 @@ html, body {
       const dx = this.game.input.x - this.center.x;
       const dy = this.game.input.y - this.center.y;
       const dist = Math.hypot(dx, dy);
-      const near = Math.max(0, 1 - dist / 260);
+      const near = Math.max(0, 1 - dist / 240);
       const target = near * near;
       this.glow += (target - this.glow) * Math.min(1, dt * 9);
     }
@@ -1655,62 +1606,69 @@ html, body {
       const H = this.game.H;
       if (!this.bg.draw(ctx, W / 2, H / 2, 0)) {
         const g = ctx.createLinearGradient(0, 0, 0, H);
-        g.addColorStop(0, "#a9d2f2");
-        g.addColorStop(1, "#f3e3f2");
+        g.addColorStop(0, "#7e9ec2");
+        g.addColorStop(1, "#1d3550");
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, W, H);
       }
-      ctx.fillStyle = "rgba(38, 48, 78, 0.3)";
-      ctx.fillRect(0, 0, W, H);
       const t = this._t;
       const breathe = 0.5 + 0.5 * Math.sin(t * 1.6);
       const glow = this.glow;
       ctx.save();
       ctx.translate(this.center.x, this.center.y);
-      const pop = 1 + 0.045 * glow;
+      const pop = 1 + 0.05 * glow;
       ctx.scale(pop, pop);
       ctx.font = FONT;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      if (glow > 0.01) {
-        const r = 200 + 110 * glow;
-        const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-        halo.addColorStop(0, `rgba(255, 214, 132, ${0.4 * glow})`);
-        halo.addColorStop(0.5, `rgba(255, 204, 120, ${0.18 * glow})`);
-        halo.addColorStop(1, "rgba(255, 204, 120, 0)");
-        ctx.fillStyle = halo;
+      {
+        const r = 210;
+        const scrim = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+        scrim.addColorStop(0, "rgba(10, 20, 38, 0.30)");
+        scrim.addColorStop(0.5, "rgba(10, 20, 38, 0.18)");
+        scrim.addColorStop(1, "rgba(10, 20, 38, 0)");
+        ctx.fillStyle = scrim;
         ctx.beginPath();
-        ctx.ellipse(0, 0, r, r * 0.55, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, r, r * 0.46, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       if (glow > 0.01) {
-        ctx.lineWidth = 2.8;
-        ctx.lineJoin = "round";
-        ctx.strokeStyle = `rgba(255, 214, 138, ${0.38 + 0.45 * glow})`;
-        ctx.shadowColor = `rgba(255, 190, 88, ${0.9 * glow})`;
-        ctx.shadowBlur = 16 + 30 * glow;
+        const r = 160 + 80 * glow;
+        const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+        halo.addColorStop(0, `rgba(255, 255, 255, ${0.26 * glow})`);
+        halo.addColorStop(0.55, `rgba(240, 248, 255, ${0.1 * glow})`);
+        halo.addColorStop(1, "rgba(240, 248, 255, 0)");
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r, r * 0.52, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.lineJoin = "round";
+      if (glow > 0.01) {
+        ctx.lineWidth = 2.6 + 0.6 * glow;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.42 + 0.5 * glow})`;
+        ctx.shadowColor = `rgba(255, 255, 255, ${0.95 * glow})`;
+        ctx.shadowBlur = 18 + 30 * glow;
         ctx.shadowOffsetY = 0;
       } else {
-        ctx.lineWidth = 2.6;
-        ctx.lineJoin = "round";
-        ctx.strokeStyle = "rgba(56, 44, 68, 0.38)";
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = "rgba(24, 36, 58, 0.42)";
         ctx.shadowColor = "rgba(0, 0, 0, 0)";
         ctx.shadowBlur = 0;
         ctx.shadowOffsetY = 0;
       }
       this._strokeLabel(ctx, LABEL, 0, 0, TRACKING);
-      ctx.shadowColor = "rgba(40, 32, 55, 0.40)";
-      ctx.shadowBlur = 10;
-      ctx.shadowOffsetY = 3;
-      ctx.fillStyle = `rgba(255, 255, 255, ${0.95 + 0.05 * breathe})`;
-      this._drawLabel(ctx, LABEL, 0, 0, TRACKING);
       if (glow > 0.01) {
-        ctx.shadowColor = `rgba(255, 206, 124, ${0.92 * glow})`;
-        ctx.shadowBlur = 24 + 34 * glow;
+        ctx.shadowColor = `rgba(255, 255, 255, ${0.85 * glow})`;
+        ctx.shadowBlur = 16 + 26 * glow;
         ctx.shadowOffsetY = 0;
-        ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
-        this._drawLabel(ctx, LABEL, 0, 0, TRACKING);
+      } else {
+        ctx.shadowColor = "rgba(8, 16, 32, 0.62)";
+        ctx.shadowBlur = 13;
+        ctx.shadowOffsetY = 2;
       }
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.94 + 0.06 * breathe})`;
+      this._drawLabel(ctx, LABEL, 0, 0, TRACKING);
       ctx.restore();
     }
   };
@@ -3024,22 +2982,27 @@ html, body {
     }
     /**
      * 门后透进来的光（只在观察窗裁剪区内调用）。
+     *
+     * 注意这里**不能**用 fillRect 铺一层半透明色：裁剪区是拱形的，
+     * 矩形色块被裁出来就会沿窗口边缘留下一道硬边，看上去像给门描了个框。
+     * 所以只用一团从窗口中心往外衰减到 0 的径向暖光，半径收在窗口以内，
+     * 边缘完全融进背景——光只是"从窗里透出来"，不勾任何轮廓。
+     *
      * @param {{x:number,y:number,w:number,h:number}} rect 门矩形
      * @param {{x:number,y:number}} focus 观察窗中心
      */
     drawBehind(ctx, rect, focus) {
       const i = this.intensity;
       if (i <= 2e-3) return;
-      ctx.save();
-      ctx.fillStyle = `rgba(26, 19, 13, ${0.42 * i})`;
-      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-      ctx.globalCompositeOperation = "lighter";
       const cx = focus.x;
-      const cy = focus.y + 14;
-      const base = ctx.createRadialGradient(cx, cy, 8, cx, cy, 118);
-      base.addColorStop(0, `rgba(255, 224, 164, ${0.15 * i})`);
-      base.addColorStop(0.6, `rgba(226, 168, 96, ${0.07 * i})`);
-      base.addColorStop(1, "rgba(226, 168, 96, 0)");
+      const cy = focus.y + 10;
+      const R = Math.min(rect.w, rect.h) * 0.47;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const base = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+      base.addColorStop(0, `rgba(255, 228, 172, ${0.16 * i})`);
+      base.addColorStop(0.55, `rgba(228, 172, 102, ${0.07 * i})`);
+      base.addColorStop(1, "rgba(228, 172, 102, 0)");
       ctx.fillStyle = base;
       ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
       ctx.restore();
@@ -3090,20 +3053,25 @@ html, body {
       ctx.closePath();
     }
     /**
-     * 玻璃受光：只在窗沿留一圈很淡的内反光。
-     * 不再整块泛白 —— 观察窗里要能看清门后的黑影子（此前那层白色 fillRect 会糊成白方块）。
+     * 玻璃受光：只有一点点被光打亮的暖雾，**不画任何描边**。
+     * 早先这里有一圈 lineWidth 7 的亮线，看上去像给窗户/门描了一道边；
+     * 现在只留中心极淡的一层暖色，边缘完全融进背景，读起来只是"玻璃透光了"。
      */
     drawGlass(ctx) {
       const t = this.through;
       if (t <= 2e-3) return;
       const r = this.windowRect;
+      const cx = r.x + r.w / 2;
+      const cy = r.y + r.h / 2;
       ctx.save();
       this.windowPath(ctx);
       ctx.clip();
-      ctx.strokeStyle = `rgba(255, 246, 214, ${0.16 * t})`;
-      ctx.lineWidth = 7;
-      this.windowPath(ctx);
-      ctx.stroke();
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r.w * 0.52);
+      g.addColorStop(0, `rgba(255, 240, 208, ${0.1 * t})`);
+      g.addColorStop(0.7, `rgba(255, 236, 198, ${0.05 * t})`);
+      g.addColorStop(1, "rgba(255, 236, 198, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.restore();
     }
     /** 门口地面被光环照亮的一小片（让"照门"这件事有反馈） */
@@ -3133,6 +3101,7 @@ html, body {
 
   // js/objects/BehindDoorFigure.js
   var SHADOW = "10, 9, 11";
+  var MAX_ALPHA = 0.48;
   var BehindDoorFigure = class extends ObjectBase {
     constructor(opts = {}) {
       super({
@@ -3146,10 +3115,14 @@ html, body {
         ...opts
       });
       this.clarity = 0;
+      this._shown = 0;
       this.rx = opts.rx ?? this.w * 0.42;
       this.ry = opts.ry ?? this.h * 0.24;
     }
-    update() {
+    update(dt) {
+      const k = Math.min(1, (dt || 0) * 1.6);
+      this._shown += (this.clarity - this._shown) * k;
+      if (Math.abs(this.clarity - this._shown) < 2e-3) this._shown = this.clarity;
     }
     /**
      * @param {object} opts
@@ -3158,17 +3131,17 @@ html, body {
     draw(ctx, opts = {}) {
       const alphaScale = opts.alpha ?? 1;
       if (alphaScale <= 4e-3) return;
-      const a = (0.34 + 0.32 * this.clarity) * alphaScale;
+      const a = MAX_ALPHA * this._shown * alphaScale;
       const rx = this.rx;
       const ry = this.ry;
-      if (rx <= 1 || ry <= 1) return;
+      if (a <= 4e-3 || rx <= 1 || ry <= 1) return;
       ctx.save();
       ctx.translate(this.x, this.y);
       ctx.scale(1, ry / rx);
-      const g = ctx.createRadialGradient(0, 0, rx * 0.05, 0, 0, rx);
+      const g = ctx.createRadialGradient(0, 0, rx * 0.04, 0, 0, rx);
       g.addColorStop(0, `rgba(${SHADOW}, ${a})`);
-      g.addColorStop(0.5, `rgba(${SHADOW}, ${a * 0.92})`);
-      g.addColorStop(0.78, `rgba(${SHADOW}, ${a * 0.55})`);
+      g.addColorStop(0.42, `rgba(${SHADOW}, ${a * 0.88})`);
+      g.addColorStop(0.72, `rgba(${SHADOW}, ${a * 0.42})`);
       g.addColorStop(1, `rgba(${SHADOW}, 0)`);
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -3266,7 +3239,7 @@ html, body {
         this.phase = "dialogue";
         this.game.state = "DIALOGUE";
         this.game.dialogue.play("Dialogue_Level3", [], () => this._afterDialogue());
-      }, 900);
+      }, 1200);
     }
     async _afterDialogue() {
       if (!this._alive) return;
@@ -3790,12 +3763,6 @@ html, body {
   applyStageScale();
   window.addEventListener("resize", applyStageScale);
   window.addEventListener("orientationchange", applyStageScale);
-  document.getElementById("restart").addEventListener("click", () => {
-    if (game.dialogue.active) game.dialogue.close();
-    game.transition.reset();
-    game.state = "PLAYING";
-    game.switchScene("title");
-  });
   window.game = game;
   window.bus = bus;
   game.transition.reset();
