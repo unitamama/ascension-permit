@@ -366,6 +366,64 @@ html, body {
 .boot-card b { color: #ffd88a; }
 
 
+/* ============ 手机竖屏适配（宽高比 < 5:4） ============
+ * 竖屏时画面改用 contain 完整显示（上下留黑边），所以这一档只处理「别把 UI 撑爆」：
+ *  - 底部长提示换行，不横向溢出
+ *  - 立绘缩一点，给正文留出可读宽度
+ *  - 对话框内边距收紧，避免在小屏上占掉半屏
+ */
+@media (max-aspect-ratio: 5/4) {
+  #hint {
+    white-space: normal;
+    max-width: 90vw;
+    text-align: center;
+    line-height: 1.7;
+    bottom: calc(18px * var(--ui-scale));
+  }
+
+  #dialogue {
+    padding: 0 calc(14px * var(--ui-scale)) calc(14px * var(--ui-scale)) calc(12px * var(--ui-scale));
+  }
+
+  .dlg-portrait {
+    width: calc(150px * var(--ui-scale));
+    height: calc(210px * var(--ui-scale));
+    margin-right: calc(-10px * var(--ui-scale));
+  }
+
+  .dlg-portrait.wide { width: calc(196px * var(--ui-scale)); }
+
+  .dlg-panel {
+    min-height: calc(92px * var(--ui-scale));
+    padding: calc(28px * var(--ui-scale)) calc(16px * var(--ui-scale)) calc(18px * var(--ui-scale)) calc(16px * var(--ui-scale));
+  }
+
+  .dlg-text { font-size: calc(15px * var(--ui-scale)); line-height: 1.75; }
+
+  #badge { display: none; }
+}
+
+/* ============ 矮屏兜底（手机横屏，高 ≤ 520px） ============
+ * 这一档是 cover 铺满，画面高度被裁，立绘再按 300×420 画就会顶到画面顶端，
+ * 所以立绘和面板都收一档，把正文和选项留在可见范围内。
+ */
+@media (max-height: 520px) {
+  .dlg-portrait {
+    width: calc(170px * var(--ui-scale));
+    height: calc(200px * var(--ui-scale));
+  }
+
+  .dlg-portrait.wide { width: calc(220px * var(--ui-scale)); }
+
+  .dlg-panel {
+    min-height: calc(88px * var(--ui-scale));
+    padding: calc(26px * var(--ui-scale)) calc(18px * var(--ui-scale)) calc(16px * var(--ui-scale)) calc(18px * var(--ui-scale));
+  }
+
+  #dialogue { padding-bottom: calc(12px * var(--ui-scale)); }
+  .dlg-text { line-height: 1.7; }
+}
+
   </style>
 </head>
 <body>
@@ -3392,10 +3450,14 @@ html, body {
   var applyStageScale = () => {
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 720;
-    const s = Math.max(vw / 1280, vh / 720);
+    const cover = Math.max(vw / 1280, vh / 720);
+    const contain = Math.min(vw / 1280, vh / 720);
+    const narrow = vw / vh < 1.25;
+    const s = narrow ? contain : cover;
     canvas.style.width = `${Math.round(1280 * s)}px`;
     canvas.style.height = `${Math.round(720 * s)}px`;
-    document.documentElement.style.setProperty("--ui-scale", s.toFixed(4));
+    const ui = Math.max(0.8, narrow ? Math.min(cover * 0.8, 1.15) : s);
+    document.documentElement.style.setProperty("--ui-scale", ui.toFixed(4));
   };
   applyStageScale();
   window.addEventListener("resize", applyStageScale);
