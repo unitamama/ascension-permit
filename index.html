@@ -177,6 +177,9 @@ html, body {
 
 .dlg-portrait.empty { display: none; }
 
+/* 横构图立绘（Cherub 的猫）：框放宽一点，别在竖框里缩成小图标 */
+.dlg-portrait.wide { width: calc(392px * var(--ui-scale)); }
+
 /* 对话框面板：白色 50% 半透明 */
 .dlg-panel {
   position: relative;
@@ -775,12 +778,15 @@ html, body {
     daisy: "characters/daisy.webp",
     teacher: "characters/teacher.webp",
     /** 董事长（黑高领 + 深色西装 + 电话，源文件「母亲.png」） */
-    chairman: "characters/chairman.webp"
+    chairman: "characters/chairman.webp",
+    /** Cherub（结尾的领路天使，源文件「猫.png」，自带 alpha） */
+    cherub: "characters/cherub.webp"
   };
   var ME = { speaker: "我", portrait: "" };
   var DAISY = { speaker: "黛西", portrait: CHAR.daisy };
   var TEACHER = { speaker: "老师", portrait: CHAR.teacher };
   var CHAIRMAN = { speaker: "董事长", portrait: CHAR.chairman };
+  var CHERUB = { speaker: "Cherub", portrait: CHAR.cherub };
   var NARR = { speaker: "", portrait: "" };
   var DIALOGUES = {
     /**
@@ -870,11 +876,51 @@ html, body {
         }
       ]
     },
-    /** 结尾：光环放到主角头顶之后（天台场景；剧本待提供） */
+    /**
+     * 结尾·第一段（光环还没戴到头上之前）。
+     * 剧本：Cherub 宣布考验通过 → 让「我」把光环戴到头上
+     * → 之后显示操作提示「将光环移动到人物头顶。」（这句是提示，不是台词）。
+     */
+    Dialogue_FinalOpen: {
+      speaker: "Cherub",
+      portrait: CHAR.cherub,
+      lines: [
+        { ...CHERUB, text: "恭喜你通过了考验！你帮助他们洗清了冤屈，现在，你已经是一名合格的天使了。" },
+        { ...CHERUB, text: "来吧，现在把你的光环戴到头上。" }
+      ]
+    },
+    /**
+     * 结尾·第二段（光环落位之后）。
+     * 剧本：真相层层揭开 → 「我」认清自己就是安琪 → 身体一点点变透明。
+     * 最后一句念完即进入背景轮播（bg4-3 → bg4-4，各停 3 秒）→ 黑屏。
+     */
     Dialogue_Final: {
-      speaker: "黛西",
-      portrait: CHAR.daisy,
-      lines: []
+      speaker: "Cherub",
+      portrait: CHAR.cherub,
+      lines: [
+        { ...CHERUB, text: "等你真正放下对人间的怨恨，就是你前往天堂的时候了。" },
+        { ...ME, text: "什么意思？" },
+        { ...CHERUB, text: "其实……你根本不是什么天使，而是一个尚未放下仇恨的怨灵。" },
+        { ...ME, text: "你……你一直在骗我？" },
+        { ...ME, text: "哈哈……我明白了。原来，我就是安琪。" },
+        { ...ME, text: "纵火的人是黛西。董事长是我的母亲，为了让我坐上原本属于黛西的首席位置，她动用了关系。黛西因此心生怨恨，才酿成了这场火灾。" },
+        { ...ME, text: "而老师，为了自己的晋升，出了事也只想着息事宁人。" },
+        { ...CHERUB, text: "知道真相，真的那么重要吗？" },
+        { ...ME, text: "所以……你一直在帮我？" },
+        { ...NARR, text: "渐渐地，我再也听不见任何声音。" },
+        { ...NARR, text: "我的身体一点点变得透明，意识也逐渐模糊。" },
+        { ...NARR, text: "直到最后，连最后一丝感觉都消失了。" }
+      ]
+    },
+    /**
+     * 结尾·最后一句（画面已全黑，只有对话框，不出立绘）。
+     */
+    Dialogue_FinalLast: {
+      speaker: "Cherub",
+      portrait: "",
+      lines: [
+        { speaker: "Cherub", portrait: "", text: "我也不过是想早点完成工作罢了。" }
+      ]
     }
   };
 
@@ -958,9 +1004,11 @@ html, body {
           this.portraitEl.src = src;
         }
         this.portraitWrap.classList.remove("empty");
+        this._applyPortraitShape();
       } else {
         this.portraitEl.removeAttribute("src");
         this.portraitWrap.classList.add("empty");
+        this.portraitWrap.classList.remove("wide");
       }
       this._stopTimer();
       this._clearChoices();
@@ -976,6 +1024,20 @@ html, body {
         this._finishTyping();
       }
       bus.emit("dialogue:line", { eventName: this.eventName, index: this.index, speaker: line.speaker });
+    }
+    /**
+     * 横构图立绘（如 Cherub 那只猫）在 300×420 的竖框里会显得很小，
+     * 这里按图片长宽比给它放宽一点；竖构图立绘维持原样。
+     */
+    _applyPortraitShape() {
+      const img = this.portraitEl;
+      const apply = () => {
+        if (!img.naturalWidth || !img.naturalHeight) return;
+        const wide = img.naturalWidth / img.naturalHeight > 1.15;
+        this.portraitWrap.classList.toggle("wide", wide);
+      };
+      if (img.complete && img.naturalWidth) apply();
+      else img.addEventListener("load", apply, { once: true });
     }
     _typeNext() {
       if (!this.typing) return;
@@ -1007,11 +1069,12 @@ html, body {
       if (!this.choicesEl) return;
       this._awaitingChoice = true;
       this.choicesEl.innerHTML = "";
+      const numbered = choices.length > 1;
       choices.forEach((label, i) => {
         const btn = document.createElement("button");
         btn.className = "dlg-choice";
         btn.type = "button";
-        btn.textContent = `${i + 1}. ${label}`;
+        btn.textContent = numbered ? `${i + 1}. ${label}` : label;
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
           this._pickChoice(i, label);
@@ -1630,6 +1693,7 @@ html, body {
       this.radius = CONFIG.light.radius;
       this.reveal = 0;
       this.anchor = null;
+      this.haloAlpha = 1;
       this.maskCanvas = document.createElement("canvas");
       this.maskCanvas.width = game2.W;
       this.maskCanvas.height = game2.H;
@@ -1708,7 +1772,9 @@ html, body {
     }
     /** 绘制中心光晕 + 外围天使光环（illustrative 装饰，位于最上层） */
     drawHalo(ctx) {
+      if (this.haloAlpha <= 4e-3) return;
       ctx.save();
+      ctx.globalAlpha = this.haloAlpha;
       const g = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.radius * 0.55);
       g.addColorStop(0, "rgba(255, 244, 208, 0.22)");
       g.addColorStop(1, "rgba(255, 236, 180, 0)");
@@ -2210,7 +2276,7 @@ html, body {
   };
 
   // js/objects/CeilingLampCandle.js
-  var LAMP_H = 540;
+  var LAMP_H = 236;
   var LAMP_ASPECT = 0.35;
   var WICK_RX = 0.508;
   var WICK_RY = 0.604;
@@ -2300,18 +2366,18 @@ html, body {
       }
       if (this.state.phase === "kindling") {
         const p = this.state.charge;
-        const g = ctx.createRadialGradient(wick.x, wick.y, 0, wick.x, wick.y, 44);
+        const g = ctx.createRadialGradient(wick.x, wick.y, 0, wick.x, wick.y, 36);
         g.addColorStop(0, `rgba(255,190,110,${0.5 * p})`);
         g.addColorStop(1, "rgba(255,190,110,0)");
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(wick.x, wick.y, 44, 0, Math.PI * 2);
+        ctx.arc(wick.x, wick.y, 36, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = `rgba(255,160,70,${0.5 * p})`;
         ctx.beginPath();
         ctx.arc(wick.x, wick.y, 3 + 2 * p, 0, Math.PI * 2);
         ctx.fill();
-        const R = 38;
+        const R = 30;
         ctx.strokeStyle = "rgba(255,216,138,0.18)";
         ctx.lineWidth = 3;
         ctx.beginPath();
@@ -2402,7 +2468,7 @@ html, body {
       this.room = this.addObject(new RoomInterior());
       this.lamp = this.addObject(new CeilingLampCandle());
       this.light = this.addSystem(new Light(game2, { mode: "dark" }));
-      this._lampReach = 86;
+      this._lampReach = 72;
       this._chargeTime = 1.2;
       this._revealTime = 1.3;
       this._envReveal = 0;
@@ -2953,6 +3019,11 @@ html, body {
       });
       this.sprite = new AssetSprite("scenes/ending_rooftop.webp", this.w, this.h);
       this._t = 0;
+      this._cache = /* @__PURE__ */ new Map([["scenes/ending_rooftop.webp", this.sprite]]);
+      this._key = "scenes/ending_rooftop.webp";
+      this._prev = null;
+      this._fade = 1;
+      this._fadeTime = 0.7;
       const rnd = lcg(20261213);
       this.stars = Array.from({ length: 96 }, () => ({
         x: rnd() * CONFIG.view.width,
@@ -2989,9 +3060,47 @@ html, body {
         st.x -= st.sp * dt;
         if (st.x + st.len < -60) st.x = CONFIG.view.width + 60;
       }
+      if (this._prev && this._fade < 1) {
+        this._fade = Math.min(1, this._fade + dt / this._fadeTime);
+        if (this._fade >= 1) this._prev = null;
+      }
+    }
+    /**
+     * 提前把另一张背景解码好（避免切过去的瞬间闪一下灰盒）。
+     * 结尾轮播：bg4-2（本图）→ bg4-3 → bg4-4。
+     */
+    preload(key) {
+      if (!key || this._cache.has(key)) return;
+      this._cache.set(key, new AssetSprite(key, this.w, this.h));
+    }
+    /** 换到另一张背景（交叉淡入，默认 0.7s） */
+    setVariant(key, fade = 0.7) {
+      if (!key || key === this._key) return;
+      this.preload(key);
+      const next = this._cache.get(key);
+      if (!next) return;
+      this._prev = this.sprite;
+      this.sprite = next;
+      this._key = key;
+      this._fade = 0;
+      this._fadeTime = Math.max(0.05, fade);
     }
     draw(ctx) {
-      if (this.sprite.draw(ctx, this.x, this.y, this.rotation)) return;
+      const prev = this._prev;
+      const prevReady = !!(prev && prev.loaded);
+      if (prevReady) prev.draw(ctx, this.x, this.y);
+      if (this.sprite.loaded) {
+        if (prevReady) {
+          ctx.save();
+          ctx.globalAlpha = this._fade;
+          this.sprite.draw(ctx, this.x, this.y, this.rotation);
+          ctx.restore();
+        } else {
+          this.sprite.draw(ctx, this.x, this.y, this.rotation);
+        }
+        return;
+      }
+      if (prevReady) return;
       const W = this.w;
       const H = this.h;
       ctx.save();
@@ -3098,10 +3207,13 @@ html, body {
 
   // js/scenes/Level4.js
   var HEAD_POINT = { x: 640, y: 189 };
+  var BG_AFTER = "scenes/ending_rooftop_3.webp";
+  var BG_LAST = "scenes/ending_rooftop_4.webp";
+  var BG_HOLD_MS = 3e3;
   var Level4 = class extends Scene {
     constructor(game2) {
       super(game2, { id: "level4", name: "结尾 · 天台" });
-      this.phase = "approach";
+      this.phase = "intro";
       this._alive = true;
       this.hintEl = document.getElementById("hint");
       this.sky = this.addObject(new RooftopSky());
@@ -3114,26 +3226,38 @@ html, body {
         holdTime: 1.6,
         onOffered: () => this._onOffered()
       }));
-      this._glow = 0;
+      this._black = 0;
       this._title = 0;
+      this._fadeK = 0;
       this._done = false;
       this._offs = [];
     }
     enter() {
       this.light.set({ mode: "normal", ambient: 0.62 });
       this.light.setReveal(0);
+      this.light.haloAlpha = 1;
       this.light.setAnchor(null);
       this.offer.reset();
-      this.phase = "approach";
-      this._glow = 0;
+      this.offer.active = false;
+      this.offer.hint = false;
+      this.sky.preload(BG_AFTER);
+      this.sky.preload(BG_LAST);
+      this.phase = "intro";
+      this._black = 0;
       this._title = 0;
+      this._fadeK = 0;
       this._done = false;
       this._setHint("");
-      this.game.state = "PLAYING";
+      this.game.state = "DIALOGUE";
+      this._introTimer = setTimeout(() => {
+        if (!this._alive) return;
+        this.game.dialogue.play("Dialogue_FinalOpen", [], () => this._afterOpen());
+      }, 650);
       bus.emit("level4:enter", {});
     }
     exit() {
       this._alive = false;
+      if (this._introTimer) clearTimeout(this._introTimer);
       this.light.setAnchor(null);
       this._offs.forEach((f) => f());
       this._offs = [];
@@ -3141,48 +3265,83 @@ html, body {
     _setHint(text) {
       if (this.hintEl) this.hintEl.textContent = text;
     }
+    /** 开场对话结束：给出剧本里的操作提示，等待玩家把光环移到头顶 */
+    _afterOpen() {
+      if (!this._alive) return;
+      this.phase = "approach";
+      this.game.state = "PLAYING";
+      this._setHint("将光环移动到人物头顶。");
+      this.offer.active = true;
+      this.offer.hint = true;
+    }
     // ---- 光环落位 ----
     _onOffered() {
-      if (this.phase !== "approach" && this.phase !== "offering") return;
-      this.phase = "offering";
+      if (this.phase !== "approach" && this.phase !== "placing") return;
+      this.phase = "placing";
       this.offer.hint = false;
       const hp = this.headPoint;
       this.light.setAnchor({ x: hp.x, y: hp.y });
       this._setHint("");
       bus.emit("level4:halo-offered", { x: hp.x, y: hp.y });
       setTimeout(() => {
-        if (!this._alive || this.phase !== "offering") return;
+        if (!this._alive || this.phase !== "placing") return;
         this.phase = "dialogue";
         this.game.state = "DIALOGUE";
         this.game.dialogue.play("Dialogue_Final", [], () => this._afterDialogue());
       }, 1100);
     }
-    // ---- 对话结束：暖光扩散 → 结局 ----
+    // ---- 主干对话结束：背景轮播 → 黑屏 → 最后一句 ----
     _afterDialogue() {
       if (!this._alive) return;
-      this.phase = "ending";
+      this.phase = "rotate";
       this.game.state = "TRANSITION";
       this._setHint("");
       bus.emit("level4:ending", {});
+      this._fadeK = 0;
+      this.sky.setVariant(BG_AFTER, 0.8);
+      setTimeout(() => {
+        if (!this._alive || this.phase !== "rotate") return;
+        this.sky.setVariant(BG_LAST, 0.8);
+      }, BG_HOLD_MS);
+      setTimeout(() => {
+        if (!this._alive || this.phase !== "rotate") return;
+        this.phase = "black";
+        this.game.state = "TRANSITION";
+      }, BG_HOLD_MS * 2);
+    }
+    /** 黑屏完成 → 最后一句（不出立绘） */
+    _playLastLine() {
+      if (!this._alive || this.phase !== "black") return;
+      this.phase = "lastline";
+      this.game.state = "DIALOGUE";
+      this.game.dialogue.play("Dialogue_FinalLast", [], () => this._afterLastLine());
+    }
+    _afterLastLine() {
+      if (!this._alive) return;
+      this.phase = "complete";
+      this.game.state = "COMPLETED";
+      if (!this._done) {
+        this._done = true;
+        bus.emit("GameCompleted", {});
+      }
     }
     update(dt) {
       super.update(dt);
       if (this.phase === "approach" && this.offer.progress > 0.02) {
-        this.phase = "offering";
-        this._setHint("");
+        this.offer.hint = false;
       }
-      if (this.phase === "ending") {
-        this._glow = Math.min(1, this._glow + dt / 2.6);
-        this.light.setReveal(this._glow * 0.92);
-        if (this._glow >= 1) {
-          this.phase = "complete";
-          this.game.state = "COMPLETED";
-          if (!this._done) {
-            this._done = true;
-            bus.emit("GameCompleted", {});
-          }
+      if (this.phase === "rotate" || this.phase === "black" || this.phase === "lastline") {
+        if (this._fadeK < 1) {
+          this._fadeK = Math.min(1, this._fadeK + dt / 0.9);
+          this.light.haloAlpha = 1 - this._fadeK;
+          this.light.setReveal(this._fadeK);
         }
-      } else if (this.phase === "complete") {
+      }
+      if (this.phase === "black") {
+        this._black = Math.min(1, this._black + dt / 2);
+        if (this._black >= 1) this._playLastLine();
+      }
+      if (this.phase === "complete") {
         this._title = Math.min(1, this._title + dt / 1.2);
       }
     }
@@ -3192,28 +3351,13 @@ html, body {
       this.light.drawMask(ctx);
       if (this.offer.hint) this.offer.drawHint(ctx);
       this.light.drawHalo(ctx);
-      if (this._glow > 0) this._drawEndingGlow(ctx);
-      if (this._title > 0) this._drawTitle(ctx);
-    }
-    /** 头顶暖光向外扩散，最后整屏被光吃掉 */
-    _drawEndingGlow(ctx) {
-      const hp = this.headPoint;
-      const t = this._glow;
-      const r = 90 + t * 980;
-      ctx.save();
-      const g = ctx.createRadialGradient(hp.x, hp.y, 0, hp.x, hp.y, r);
-      g.addColorStop(0, `rgba(255, 250, 226, ${0.55 * t})`);
-      g.addColorStop(0.35, `rgba(255, 226, 158, ${0.3 * t})`);
-      g.addColorStop(1, "rgba(255, 200, 120, 0)");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, this.game.W, this.game.H);
-      if (t > 0.55) {
-        ctx.fillStyle = `rgba(255, 248, 232, ${(t - 0.55) * 1.05})`;
+      if (this._black > 0) {
+        ctx.fillStyle = `rgba(5, 6, 10, ${this._black})`;
         ctx.fillRect(0, 0, this.game.W, this.game.H);
       }
-      ctx.restore();
+      if (this._title > 0) this._drawTitle(ctx);
     }
-    /** 结局字卡（只放作品名与原型说明，不写剧情台词） */
+    /** 结局字卡（黑屏之上，只放作品名，不写剧情台词） */
     _drawTitle(ctx) {
       const W = this.game.W;
       const H = this.game.H;
@@ -3221,15 +3365,15 @@ html, body {
       ctx.globalAlpha = this._title;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.shadowColor = "rgba(255, 252, 240, 0.9)";
-      ctx.shadowBlur = 24;
-      ctx.fillStyle = "rgba(28, 22, 16, 0.9)";
+      ctx.shadowColor = "rgba(255, 236, 190, 0.35)";
+      ctx.shadowBlur = 26;
+      ctx.fillStyle = "rgba(255, 252, 240, 0.94)";
       ctx.font = '600 48px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText("升天许可", W / 2, H * 0.24);
+      ctx.fillText("升天许可", W / 2, H * 0.46);
       ctx.shadowBlur = 0;
-      ctx.fillStyle = "rgba(52, 44, 34, 0.62)";
+      ctx.fillStyle = "rgba(236, 232, 222, 0.5)";
       ctx.font = '400 14px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText("［原型演示结束 · 结局台词与正式演出待补充］", W / 2, H * 0.24 + 52);
+      ctx.fillText("［原型演示结束］", W / 2, H * 0.46 + 52);
       ctx.restore();
     }
   };
