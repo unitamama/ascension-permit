@@ -1542,7 +1542,7 @@ html, body {
     constructor(game2) {
       super(game2, { id: "title", name: "标题页 · 开始游戏" });
       this.bg = new AssetSprite("scenes/opening_cover.webp", game2.W, game2.H);
-      this.center = { x: 250, y: 586 };
+      this.center = { x: 250, y: 566 };
       this.glow = 0;
       this._t = 0;
       this._started = false;
@@ -1622,14 +1622,14 @@ html, body {
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       {
-        const r = 210;
+        const r = 230;
         const scrim = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-        scrim.addColorStop(0, "rgba(10, 20, 38, 0.30)");
-        scrim.addColorStop(0.5, "rgba(10, 20, 38, 0.18)");
+        scrim.addColorStop(0, "rgba(10, 20, 38, 0.42)");
+        scrim.addColorStop(0.45, "rgba(10, 20, 38, 0.24)");
         scrim.addColorStop(1, "rgba(10, 20, 38, 0)");
         ctx.fillStyle = scrim;
         ctx.beginPath();
-        ctx.ellipse(0, 0, r, r * 0.46, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, r, r * 0.42, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       if (glow > 0.01) {
@@ -1645,26 +1645,20 @@ html, body {
       }
       ctx.lineJoin = "round";
       if (glow > 0.01) {
-        ctx.lineWidth = 2.6 + 0.6 * glow;
-        ctx.strokeStyle = `rgba(255, 255, 255, ${0.42 + 0.5 * glow})`;
+        ctx.lineWidth = 2.2 + 0.8 * glow;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.55 * glow})`;
         ctx.shadowColor = `rgba(255, 255, 255, ${0.95 * glow})`;
+        ctx.shadowBlur = 20 + 34 * glow;
+        ctx.shadowOffsetY = 0;
+        this._strokeLabel(ctx, LABEL, 0, 0, TRACKING);
+      }
+      if (glow > 0.01) {
+        ctx.shadowColor = `rgba(255, 255, 255, ${0.85 * glow})`;
         ctx.shadowBlur = 18 + 30 * glow;
         ctx.shadowOffsetY = 0;
       } else {
-        ctx.lineWidth = 2.4;
-        ctx.strokeStyle = "rgba(24, 36, 58, 0.42)";
-        ctx.shadowColor = "rgba(0, 0, 0, 0)";
-        ctx.shadowBlur = 0;
-        ctx.shadowOffsetY = 0;
-      }
-      this._strokeLabel(ctx, LABEL, 0, 0, TRACKING);
-      if (glow > 0.01) {
-        ctx.shadowColor = `rgba(255, 255, 255, ${0.85 * glow})`;
-        ctx.shadowBlur = 16 + 26 * glow;
-        ctx.shadowOffsetY = 0;
-      } else {
-        ctx.shadowColor = "rgba(8, 16, 32, 0.62)";
-        ctx.shadowBlur = 13;
+        ctx.shadowColor = "rgba(8, 16, 32, 0.70)";
+        ctx.shadowBlur = 16;
         ctx.shadowOffsetY = 2;
       }
       ctx.fillStyle = `rgba(255, 255, 255, ${0.94 + 0.06 * breathe})`;
