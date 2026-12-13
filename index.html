@@ -1129,12 +1129,11 @@ html, body {
       if (!this.choicesEl) return;
       this._awaitingChoice = true;
       this.choicesEl.innerHTML = "";
-      const numbered = choices.length > 1;
       choices.forEach((label, i) => {
         const btn = document.createElement("button");
         btn.className = "dlg-choice";
         btn.type = "button";
-        btn.textContent = numbered ? `${i + 1}. ${label}` : label;
+        btn.textContent = label;
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
           this._pickChoice(i, label);
@@ -1202,44 +1201,41 @@ html, body {
   };
 
   // js/systems/AudioSystem.js
+  var TRACK = {
+    ascent: "audio/ascension_permit.mp3",
+    ending: "audio/i_was_here.mp3"
+  };
   var AudioSystem = class {
     /**
      * @param {object}  opts
-     * @param {string}  opts.src     相对 audio/ 的文件名
+     * @param {string}  opts.src     初始曲目（相对 audio/）
      * @param {number}  opts.volume  正常音量 0~1
      * @param {boolean} opts.loop    是否循环
      */
-    constructor({ src = "audio/ascension_permit.mp3", volume = 0.5, loop = true } = {}) {
+    constructor({ src = TRACK.ascent, volume = 0.5, loop = true } = {}) {
       this.src = src;
       this.volume = volume;
       this.loop = loop;
       this.muted = false;
       this.running = false;
       this._audio = null;
-      this._fadeTimer = null;
+      this._fades = /* @__PURE__ */ new Map();
+      this._alive = /* @__PURE__ */ new Set();
+      this._preloaded = /* @__PURE__ */ new Set();
       this._unlockBound = false;
       this._onKey = this._onKey.bind(this);
     }
     // ---------------------------------------------------------------- 生命周期
     init() {
       if (this._audio) return this._audio;
-      const el = document.createElement("audio");
-      el.src = AUDIO(this.src);
-      el.loop = this.loop;
-      el.preload = "auto";
-      el.volume = this.volume;
-      el.muted = this.muted;
-      el.setAttribute("playsinline", "");
-      el.setAttribute("aria-hidden", "true");
-      el.style.display = "none";
-      document.body.appendChild(el);
-      this._audio = el;
       this.running = true;
+      this._audio = this._create(this.src, 0);
+      this._fadeTo(this._audio, this.volume, 900);
       this._tryPlay();
       this._bindFirstGesture();
       window.addEventListener("keydown", this._onKey, { passive: false });
       bus.on("scene:changed", ({ id }) => this._onSceneChanged(id));
-      return el;
+      return this._audio;
     }
     /** 当前音频元素（验证/调试用） */
     get element() {
@@ -1248,10 +1244,133 @@ html, body {
     get playing() {
       return !!this._audio && !this._audio.paused && !this._audio.ended;
     }
-    // ------------------------------------------------------------------ 播放
-    /** 尝试播放；被自动播放策略拦下就等第一次用户操作 */
+    // ------------------------------------------------------------------ 元素
+    _create(src, volume) {
+      const el = document.createElement("audio");
+      el.src = AUDIO(src);
+      el.loop = this.loop;
+      el.preload = "auto";
+      el.volume = volume;
+      el.muted = this.muted;
+      el.setAttribute("playsinline", "");
+      el.setAttribute("aria-hidden", "true");
+      el.style.display = "none";
+      document.body.appendChild(el);
+      this._alive.add(el);
+      this._watchError(el);
+      return el;
+    }
+    /**
+     * 播放期异常自愈。
+     * 少数环境（例如系统没有可用音频输出设备、或设备被别的程序独占）会在起播瞬间抛
+     * MEDIA_ERR_DECODE，把元素永久卡在 paused 状态——用户明明点过页面却一直没声音。
+     * 这里做有限次重试，正常设备永远走不到这个分支。
+     */
+    _watchError(el) {
+      if (el.__errHooked) return;
+      el.__errHooked = true;
+      let tries = 0;
+      el.addEventListener("error", () => {
+        if (el !== this._audio || !this.running || this.muted) return;
+        if (tries >= 3) return;
+        tries += 1;
+        setTimeout(() => {
+          if (el !== this._audio || !this.running || this.muted) return;
+          const p = el.play();
+          if (p && typeof p.catch === "function") p.catch(() => {
+          });
+        }, 900 * tries);
+      });
+    }
+    _dispose(el) {
+      const raf = this._fades.get(el);
+      if (raf) {
+        cancelAnimationFrame(raf);
+        this._fades.delete(el);
+      }
+      this._alive.delete(el);
+      try {
+        el.pause();
+        el.removeAttribute("src");
+        el.load();
+      } catch (_) {
+      }
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }
+    /** 把某个元素音量线性过渡到 to（毫秒），结束后可回调 */
+    _fadeTo(el, to, ms, onDone) {
+      const raf = this._fades.get(el);
+      if (raf) cancelAnimationFrame(raf);
+      if (!this._alive.has(el) || ms <= 0) {
+        el.volume = Math.max(0, Math.min(1, to));
+        this._fades.delete(el);
+        if (onDone) onDone();
+        return;
+      }
+      const from = el.volume;
+      const t0 = performance.now();
+      const step = () => {
+        if (!this._alive.has(el)) return;
+        const k = Math.min(1, (performance.now() - t0) / ms);
+        el.volume = Math.max(0, Math.min(1, from + (to - from) * k));
+        if (k >= 1) {
+          this._fades.delete(el);
+          if (onDone) onDone();
+        } else {
+          this._fades.set(el, requestAnimationFrame(step));
+        }
+      };
+      this._fades.set(el, requestAnimationFrame(step));
+    }
+    // ------------------------------------------------------------------ 换曲
+    /** 预读某首曲目（不播放、不进 DOM）。线上版可以让结尾曲在第三关就下完 */
+    preload(src) {
+      if (!src || this._preloaded.has(src)) return;
+      this._preloaded.add(src);
+      try {
+        const el = new Audio();
+        el.src = AUDIO(src);
+        el.preload = "auto";
+        el.muted = true;
+        el.setAttribute("playsinline", "");
+        el.load();
+      } catch (_) {
+      }
+    }
+    /**
+     * 切到某首曲目（同一首则只是确保在播）。
+     * @param {string} src  audio/ 下的相对路径，建议用 TRACK.*
+     * @param {object} opts fadeOut 旧曲淡出毫秒 / fadeIn 新曲淡入毫秒
+     */
+    play(src, { fadeOut = 1300, fadeIn = 1300 } = {}) {
+      this.running = true;
+      if (this._audio && this.src === src) {
+        this._audio.muted = this.muted;
+        this._tryPlay();
+        return this._audio;
+      }
+      const prev = this._audio;
+      this.src = src;
+      const next = this._create(src, 0);
+      this._audio = next;
+      this._fadeTo(next, this.volume, fadeIn);
+      this._tryPlay();
+      if (prev) {
+        if (prev.paused) {
+          this._dispose(prev);
+        } else {
+          this._fadeTo(prev, 0, fadeOut, () => this._dispose(prev));
+          setTimeout(() => {
+            if (this._alive.has(prev)) this._dispose(prev);
+          }, fadeOut + 800);
+        }
+      }
+      return next;
+    }
+    /** 尝试播放当前曲目；被自动播放策略拦下就等第一次用户操作 */
     _tryPlay() {
-      if (!this._audio || !this.running || this.muted) return;
+      if (!this._audio || !this.running) return;
+      this._audio.muted = this.muted;
       const p = this._audio.play();
       if (p && typeof p.catch === "function") {
         p.catch(() => this._bindFirstGesture());
@@ -1264,6 +1383,7 @@ html, body {
       const events = ["pointerdown", "pointerup", "mousedown", "touchstart", "touchend", "keydown", "click"];
       const unlock = () => {
         if (!this._audio || !this.running) return;
+        this._audio.muted = this.muted;
         const p = this._audio.play();
         const done = () => {
           events.forEach((e) => window.removeEventListener(e, unlock, true));
@@ -1275,55 +1395,36 @@ html, body {
       };
       events.forEach((e) => window.addEventListener(e, unlock, true));
     }
-    /** 淡出后停止（进入第四关前调用） */
+    /** 淡出后停止当前曲目 */
     stop(fadeMs = 1400) {
       this.running = false;
-      if (!this._audio) return;
-      this._clearFade();
       const el = this._audio;
+      if (!el) return;
       if (el.paused) {
         el.volume = 0;
         return;
       }
-      const t0 = performance.now();
-      const from = el.volume;
-      const step = () => {
-        const k = Math.min(1, (performance.now() - t0) / fadeMs);
-        el.volume = Math.max(0, from * (1 - k));
-        if (k >= 1) {
-          el.pause();
-          this._fadeTimer = null;
-        } else {
-          this._fadeTimer = requestAnimationFrame(step);
-        }
-      };
-      this._fadeTimer = requestAnimationFrame(step);
+      this._fadeTo(el, 0, fadeMs, () => el.pause());
     }
-    /** 重新开始播放（重开游戏时用） */
+    /** 重新开始播放当前曲目（重开游戏时用） */
     resume(fadeMs = 800) {
-      if (!this._audio) return;
-      this.running = true;
-      this._clearFade();
       const el = this._audio;
-      if (el.currentTime > 0 && el.paused && el.ended) el.currentTime = 0;
+      if (!el) return;
+      this.running = true;
+      if (el.ended) el.currentTime = 0;
       el.volume = 0;
       this._tryPlay();
-      const t0 = performance.now();
-      const step = () => {
-        const k = Math.min(1, (performance.now() - t0) / fadeMs);
-        el.volume = this.volume * k * (this.muted ? 0 : 1);
-        if (k < 1) this._fadeTimer = requestAnimationFrame(step);
-        else this._fadeTimer = null;
-      };
-      this._fadeTimer = requestAnimationFrame(step);
+      this._fadeTo(el, this.volume, fadeMs);
     }
     // ------------------------------------------------------------------ 静音
     /** M 键：静音 ⇄ 恢复（不写任何提示文案） */
     toggleMute() {
       this.muted = !this.muted;
-      if (this._audio) {
-        this._audio.muted = this.muted;
-        if (!this.muted && this.running && this._audio.paused) this._tryPlay();
+      this._alive.forEach((el) => {
+        el.muted = this.muted;
+      });
+      if (!this.muted) {
+        if (this.running && this._audio && this._audio.paused) this._tryPlay();
       }
       bus.emit("audio:mute", { muted: this.muted });
       return this.muted;
@@ -1339,15 +1440,11 @@ html, body {
     // ------------------------------------------------------------------ 场景
     _onSceneChanged(id) {
       if (id === "level4") {
-        this.stop(1400);
-      } else if (id === "level1" && !this.running) {
-        this.resume(800);
-      }
-    }
-    _clearFade() {
-      if (this._fadeTimer) {
-        cancelAnimationFrame(this._fadeTimer);
-        this._fadeTimer = null;
+        this.play(TRACK.ending, { fadeOut: 1400, fadeIn: 1800 });
+      } else if (id === "level3") {
+        this.preload(TRACK.ending);
+      } else if (id === "level1") {
+        this.play(TRACK.ascent, { fadeOut: 600, fadeIn: 900 });
       }
     }
   };
