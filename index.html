@@ -158,6 +158,10 @@ html, body {
 
 .dlg-portrait.empty { display: none; }
 
+/* 老师立绘：底部要齐整的硬边。图片本身不再做 6% 的 alpha 羽化，
+   这里再摘掉投影，免得硬切边上又蒙一层柔边。其余角色保持原样。 */
+.dlg-portrait.no-shadow img { filter: none; }
+
 /* 横构图立绘（Cherub 的猫）：框放宽一点，别在竖框里缩成小图标 */
 .dlg-portrait.wide { width: calc(392px * var(--ui-scale)); }
 
@@ -1060,11 +1064,13 @@ html, body {
           this.portraitEl.src = src;
         }
         this.portraitWrap.classList.remove("empty");
+        this.portraitWrap.classList.toggle("no-shadow", /teacher/i.test(line.portrait || ""));
         this._applyPortraitShape();
       } else {
         this.portraitEl.removeAttribute("src");
         this.portraitWrap.classList.add("empty");
         this.portraitWrap.classList.remove("wide");
+        this.portraitWrap.classList.remove("no-shadow");
       }
       this._stopTimer();
       this._clearChoices();
@@ -3549,6 +3555,16 @@ html, body {
   var BTN_FONT = `300 22px ${THIN}`;
   var BTN_TRACKING = 8;
   var BTN_DY = 104;
+  var CARD_LEAD = 0.35;
+  var CARD_STEP = 0.7;
+  var CARD_FADE = 0.9;
+  var BTN_GAP = 0.35;
+  var BTN_FADE = 1;
+  var CARD_TOTAL = CARD_LEAD + (CARD_TITLE.length - 1) * CARD_STEP + CARD_FADE + BTN_GAP + BTN_FADE;
+  var ease = (x) => {
+    const s = Math.max(0, Math.min(1, x));
+    return s * s * (3 - 2 * s);
+  };
   var Level4 = class extends Scene {
     constructor(game2) {
       super(game2, { id: "level4", name: "结尾 · 天台" });
@@ -3688,7 +3704,7 @@ html, body {
         if (this._black >= 1) this._playLastLine();
       }
       if (this.phase === "complete") {
-        this._title = Math.min(1, this._title + dt / 1.2);
+        this._title = Math.min(1, this._title + dt / CARD_TOTAL);
         const cx = this.game.W / 2;
         const cy = this.game.H * 0.46 + BTN_DY;
         const dist = Math.hypot(this.game.input.x - cx, this.game.input.y - cy);
@@ -3709,24 +3725,36 @@ html, body {
       }
       if (this._title > 0) this._drawTitle(ctx);
     }
-    /** 结局字卡（黑屏之上：只有作品名 + 一个「重新开始」文字按钮） */
+    /** 结局字卡（黑屏之上：四个字依次淡入 → 最后「重新开始」） */
     _drawTitle(ctx) {
       const W = this.game.W;
       const H = this.game.H;
+      const t = this._title * CARD_TOTAL;
+      const chars = [...CARD_TITLE];
       ctx.save();
-      ctx.globalAlpha = this._title;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.shadowColor = "rgba(255, 236, 190, 0.35)";
       ctx.shadowBlur = 26;
       ctx.fillStyle = "rgba(255, 252, 240, 0.94)";
       ctx.font = CARD_FONT;
-      ctx.fillText(CARD_TITLE, W / 2, H * 0.46);
-      const btnK = Math.max(0, Math.min(1, (this._title - 0.45) / 0.55));
+      const widths = chars.map((c) => ctx.measureText(c).width);
+      const totalW = widths.reduce((a, b) => a + b, 0);
+      let x = W / 2 - totalW / 2;
+      for (let i = 0; i < chars.length; i += 1) {
+        const a = ease((t - CARD_LEAD - i * CARD_STEP) / CARD_FADE);
+        if (a > 1e-3) {
+          ctx.globalAlpha = a;
+          ctx.fillText(chars[i], x, H * 0.46);
+        }
+        x += widths[i];
+      }
+      const btnStart = CARD_LEAD + (chars.length - 1) * CARD_STEP + CARD_FADE + BTN_GAP;
+      const btnK = ease((t - btnStart) / BTN_FADE);
       if (btnK > 0.01) {
         const cx = W / 2;
         const cy = H * 0.46 + BTN_DY;
-        ctx.globalAlpha = this._title * btnK;
+        ctx.globalAlpha = btnK;
         ctx.font = BTN_FONT;
         const tw = this._measureSpaced(ctx, BTN_LABEL, BTN_TRACKING);
         this._btn = { x: cx - tw / 2 - 18, y: cy - 26, w: tw + 36, h: 52 };
